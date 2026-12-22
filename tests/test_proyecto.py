@@ -143,3 +143,10 @@ def test_init_no_sobrescribe(tmp_path, monkeypatch):
         _init(tmp_path, monkeypatch)
     assert salida.value.code == 1
     assert (tmp_path / "codexnight.toml").read_text() == "mío\n"
+
+
+def test_lanzador_aislado():
+    # Con -I el directorio de trabajo (la raíz del proyecto) no entra en sys.path:
+    # una carpeta «codexnight» del proyecto no puede suplantar a la herramienta.
+    from codexnight.cli import LANZADOR
+    assert LANZADOR[1:] == ["-I", "-m", "codexnight"]

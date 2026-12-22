@@ -28,7 +28,7 @@ P: Proyecto | None = None
 BASE_ESTADO = Path.home()/".local/state/codexnight"
 STATE = BASE_ESTADO
 # Cómo se relanza codexnight a sí mismo (servicio de systemd y controlador de merge).
-LANZADOR = [sys.executable, "-m", "codexnight"]
+LANZADOR = [sys.executable, "-I", "-m", "codexnight"]
 UNIT = "codexnight"
 ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 CODEX = str(next(iter(sorted(Path.home().glob(".npm/_npx/*/node_modules/@openai/codex-linux-x64/vendor/*/bin/codex"),
@@ -1460,7 +1460,7 @@ def show_plan(root):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, epilog="""acciones:
+        prog="codexnight", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, epilog="""acciones:
   start   ejecución nueva; arrastra lo validado y lo pendiente de la anterior.
           Sin --hours ni --until sigue en ciclos de 9 h hasta que solo quede lo tuyo
   status  progreso, tarea en curso, cuotas, estimado y últimos eventos
