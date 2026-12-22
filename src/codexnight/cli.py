@@ -1240,6 +1240,20 @@ def copy_ready(root):
                                            capture_output=True).returncode == 0
 
 
+def registro_vigente(folder):
+    """La copia de una ejecución si sirve para el plan actual; si no (copia a medias o de otro
+    plan, por ejemplo tras cambiar el prefijo), la raíz del proyecto."""
+    root = folder/"repo"
+    if copy_ready(root):
+        try:
+            rows(root)
+            dependencies(root)
+            return root
+        except (ValueError, OSError):
+            pass
+    return P.raiz
+
+
 LANE_LABEL = {"codex": "Agente 1", "claude": "Agente 2"}
 PHASE_TEXT = {"sesión": "trabajando", "pytest": "corriendo todas las pruebas", "integrando":
               "juntando su trabajo con lo ya terminado", "preparando": "preparándose",
@@ -1327,8 +1341,9 @@ def show_status(current, active, relay):
     if relay:
         print("Además sigue activo el relevo de una ejecución anterior")
     root = folder/"repo"
+    plan_root = registro_vigente(folder)
     try:
-        titles = {k: v[1] for k, v in rows(root).items()} if copy_ready(root) else {}
+        titles = {k: v[1] for k, v in rows(plan_root).items()}
     except (KeyError, ValueError, OSError):
         titles = {}
 
@@ -1359,12 +1374,12 @@ def show_status(current, active, relay):
             print(f"  {provider.capitalize()} no tiene cuota hasta las {until:%H:%M}; mientras, los agentes usan "
                   + ("Claude" if provider == "codex" else "Codex"))
 
-    if not copy_ready(root):
+    if active and not copy_ready(root):
         print("\nPreparando la copia del proyecto…")
         return
     try:
-        groups = classify(root)
-        table = rows(root)
+        groups = classify(plan_root)
+        table = rows(plan_root)
     except (KeyError, ValueError, OSError):
         print("\nUn agente está guardando su trabajo en este momento; vuelve a mirar en unos segundos.")
         return
@@ -1396,11 +1411,12 @@ def show_status(current, active, relay):
     if blocked:
         print(f"  {len(blocked):2} trabadas, para revisar contigo     → codexnight yo")
     print(f"  En total quedan ≈ {hours_text(ready_min+wait_min)} de trabajo de agente")
-    nxt = [k for k in candidates(root, set(s.get('tarea') for s in lane_states(folder).values()))][:4]
+    nxt = [k for k in candidates(plan_root, set(s.get('tarea') for s in lane_states(folder).values()))][:4]
     if nxt:
         print("  Siguen: " + " · ".join(f"{k} {titles.get(k, '')}" for k in nxt))
 
-    unapplied = git(root, "log", "--format=%s", "base..HEAD", "--", ".").decode().splitlines()
+    unapplied = git(root, "log", "--format=%s", "base..HEAD", "--", ".").decode().splitlines() \
+        if copy_ready(root) else []
     failed = sorted(p.stem for p in (folder/"fallidas").glob("*.patch"))
     if unapplied or failed:
         print()
@@ -1527,7 +1543,7 @@ def main():
             notify("Terminó la ejecución. Consulta codexnight status")
         return
     current = STATE/"ultima"
-    latest = current/"repo" if copy_ready(current/"repo") else P.raiz
+    latest = registro_vigente(current)
     if args.action in ("plan", "preview"):
         print(f"Registro de {latest}")
         overview(latest)

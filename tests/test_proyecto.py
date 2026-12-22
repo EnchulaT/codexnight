@@ -150,3 +150,23 @@ def test_lanzador_aislado():
     # una carpeta «codexnight» del proyecto no puede suplantar a la herramienta.
     from codexnight.cli import LANZADOR
     assert LANZADOR[1:] == ["-I", "-m", "codexnight"]
+
+
+def test_copia_de_otro_plan_se_ignora(tmp_path):
+    # Tras pasar de O3 a O31, la última copia nocturna solo tiene filas O3: plan, yo y
+    # status deben leer la raíz del proyecto, sin traza de Python.
+    import subprocess as sp
+    m = proyecto(tmp_path, "| O31-A01 | 3.1.1 | X | pendiente | — |\n", "| O31-A01 · X | — |\n",
+                 prefijo='"O31"')
+    copia = tmp_path / "estado/ultima/repo"
+    (copia / "docs/orion").mkdir(parents=True)
+    (copia / "docs/orion/TAREAS.md").write_text("| O3-A01 | 1 | X | pendiente | — |\n")
+    (copia / "ORION-3.0-GUIA-DE-IMPLEMENTACION.md").write_text("| O3-A01 · X | — |\n")
+    sp.check_call(["git", "init", "-q"], cwd=copia)
+    sp.check_call(["git", "-c", "user.name=t", "-c", "user.email=t@l", "commit", "-q", "--allow-empty", "-m", "b"], cwd=copia)
+    sp.check_call(["git", "tag", "base"], cwd=copia)
+    assert m["copy_ready"](copia)
+    assert m["registro_vigente"](tmp_path / "estado/ultima") == tmp_path
+    m["P"] = m["main"].__globals__["P"]
+    (copia / "docs/orion/TAREAS.md").write_text("| O31-A01 | 3.1.1 | X | verificada | — |\n")
+    assert m["registro_vigente"](tmp_path / "estado/ultima") == copia

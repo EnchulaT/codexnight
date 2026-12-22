@@ -17,3 +17,9 @@ Prompt desde `src/codexnight/plantilla.md` con `string.Template`, más el párra
 
 ## CN-A06
 README en inglés con la estructura de Best-README-Template, licencia MIT y `scripts/revisar_privacidad.sh` con sus pruebas.
+
+## CN-A07
+Repositorio público https://github.com/EnchulaT/codexnight con la etiqueta `v0.1.0`. `uv tool run --from git+https://github.com/EnchulaT/codexnight@v0.1.0 codexnight --help` muestra la ayuda.
+
+## CN-A08
+Orión usa la herramienta con su `codexnight.toml`: `plan` y `status` salieron idénticas antes y después del cambio. Se retiraron `scripts/codexnight/` y `docs/codexnight/` y el toml pasó a Orión 3.1. Al cambiar de prefijo apareció un fallo: `plan` leía la copia de la última noche, que era de 3.0. Ahora codexnight usa esa copia solo si sirve para el plan actual (`registro_vigente`).

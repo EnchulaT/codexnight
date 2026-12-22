@@ -8,8 +8,8 @@
 | CN-A04 | 0.1 | Prompt | verificada | [x](progreso.md#cn-a04) |
 | CN-A05 | 0.1 | init | verificada | [x](progreso.md#cn-a05) |
 | CN-A06 | 0.1 | Publicable | verificada | [x](progreso.md#cn-a06) |
-| CN-A07 | 0.1 | Publicar | pendiente | — |
-| CN-A08 | 0.1 | Orión la usa | pendiente | — |
+| CN-A07 | 0.1 | Publicar | verificada | [x](progreso.md#cn-a07) |
+| CN-A08 | 0.1 | Orión la usa | verificada | [x](progreso.md#cn-a08) |
 | CN-B01 | 0.2 | Módulos | pendiente | — |
 | CN-B02 | 0.2 | Flujos | pendiente | — |
 | CN-B03 | 0.2 | Tablero | pendiente | — |
