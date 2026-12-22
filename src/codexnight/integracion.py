@@ -11,9 +11,10 @@ import time
 from codexnight import proyecto as pr
 from codexnight.aislamiento import apply_patch, carry_over, common_dir, extras, git, lane_patch, prepare_resources, run_suite, set_aside, snapshot
 from codexnight.cola import candidates, firma, parse_rows, record, rows, validate
-from codexnight.previo import comprobar
-from codexnight.proveedores import CODEX_LEVELS, GRAPH, HAIKU, OPUS, SONNET, build_graph, dispatch, parse_log, prompt, quota
-from codexnight.proyecto import ENV, LEVEL_NAMES, level
+from codexnight.previo import comprobar, criterio_de
+from codexnight.revisor import revisar
+from codexnight.proveedores import CODEX_LEVELS, GRAPH, HAIKU, OPUS, SONNET, build_graph, dispatch, nivel_de_partida, parse_log, prompt, quota
+from codexnight.proyecto import ENV, LEVEL_NAMES, effective_level, level
 
 
 def merge_rows(base, ours, theirs, prefix=None):
@@ -145,6 +146,12 @@ class Lane:
             self.sup.stop(f"Error en el carril {self.name}: {exc}")
         self.phase(fase="detenido", tarea="", modelo="")
 
+    def retry_diff(self):
+        """Diff del trabajo sin confirmar en la copia, con los archivos nuevos, para un reintento o el revisor."""
+        diff = git(self.root, "diff", "HEAD").decode(errors="replace")
+        nuevos = extras(self.root)
+        return diff + (f"\nArchivos nuevos sin diff: {', '.join(nuevos)}\n" if nuevos else "")
+
     def work(self, key):
         sup = self.sup
         resume_changes = self.pending.exists()
@@ -184,7 +191,7 @@ class Lane:
                     revalidate = not validate(self.root, before, previous, key)
                 except (KeyError, ValueError, FileNotFoundError):
                     pass  # Un intento interrumpido puede dejar el registro incompleto.
-        status = ""
+        status, niveles, revisado = "", [], False
         for attempt in range(1, 4):
             if sup.out_of_budget():
                 return
@@ -197,7 +204,8 @@ class Lane:
             if revalidate and attempt == 1:
                 self.note(f"{key} validando los cambios pendientes antes de repetir la sesión")
             else:
-                task = prompt(key, error, validated_work, len(sup.lanes))
+                task = prompt(key, error, validated_work, len(sup.lanes), self.retry_diff() if error else "")
+                niveles.append(effective_level(key, attempt, nivel_de_partida(key)))
                 outcome, count = dispatch(self.root, sup.cache, sup.folder, key, attempt, task, sup.deadline,
                                           sup.cooldown, self.note, sup.budget_left(), self.name, self.phase)
                 task_tokens += count
@@ -221,6 +229,15 @@ class Lane:
             if unknown:
                 error = (f"Archivos nuevos con extensión no admitida o enlace: {sorted(unknown)[:5]}. "
                          "Bórralos o guárdalos en .artefactos/ y cita la ruta en la evidencia")
+            if not error and not status.startswith("bloqueada") and not revisado:
+                # Revisión barata antes de la suite. Rechaza como mucho una vez por fila; después decide la suite.
+                self.phase(fase="revisión local", modelo="")
+                veredicto = revisar(self.retry_diff(), criterio_de(self.root, key))
+                if veredicto:
+                    self.note(f"{key} revisor local: " + ("cumple" if veredicto[0] else f"no cumple · {veredicto[1]}"))
+                if veredicto and not veredicto[0]:
+                    revisado = True
+                    error = f"El revisor local ve que el cambio no cumple el criterio: {veredicto[1]}"
             if not error and not status.startswith("bloqueada"):
                 tmp = self.checkpoint.with_suffix(".tmp")
                 tmp.write_text(json.dumps(identity))
@@ -233,7 +250,7 @@ class Lane:
                 break
             self.note(f"{key} sin validar · {error[:160]}")
         else:
-            sup.finish(self, key, started, task_tokens, before[key][2], "", "apartada")
+            sup.finish(self, key, started, task_tokens, before[key][2], "", "apartada", niveles)
             set_aside(self.root, sup.folder, key, self.note)
             self.checkpoint.unlink(missing_ok=True)
             self.pending.unlink()
@@ -247,11 +264,11 @@ class Lane:
         problem = sup.integrate(self, key, head.decode().strip())
         if problem:
             self.note(f"{key} no se pudo integrar · {problem[:160]}")
-            sup.finish(self, key, started, task_tokens, before[key][2], status, "conflicto")
+            sup.finish(self, key, started, task_tokens, before[key][2], status, "conflicto", niveles)
             return
         self.checkpoint.unlink(missing_ok=True)
         self.pending.unlink()
-        sup.finish(self, key, started, task_tokens, before[key][2], status, "hecha")
+        sup.finish(self, key, started, task_tokens, before[key][2], status, "hecha", niveles)
 
 
 class Supervisor:
@@ -400,12 +417,12 @@ class Supervisor:
             self.skip.add(key)
         return problem
 
-    def finish(self, lane, key, started, tokens, before, after, result):
+    def finish(self, lane, key, started, tokens, before, after, result, niveles=()):
         advanced = result == "hecha" and after != before and not after.startswith("bloqueada")
         record(tarea=key, nivel=level(key), carril=lane.name, inicio=started,
                minutos=round((time.time()-started)/60), tokens=tokens, antes=before, despues=after,
                resultado=after.split(" (")[0] if result == "hecha" and after.startswith("bloqueada") else result,
-               avance=advanced, ejecucion=self.folder.name)
+               avance=advanced, ejecucion=self.folder.name, niveles=list(niveles))
         with self.cv:
             if result != "conflicto":
                 self.skip.add(key)

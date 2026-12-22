@@ -72,13 +72,18 @@ def comprobar(root, key):
     fila = linea(leer(root, pr.P.guia), key)
     if not fila:
         return f"la fila no está en la guía ({pr.P.guia}): añade «| {key} · título | dependencias | qué | criterio |»"
-    partes = celdas(fila)
-    criterio = partes[-1] if len(partes) >= 4 else " ".join(partes[1:])
+    criterio = criterio_de(root, key)
     motivo = vago(criterio)
     if motivo:
         return (f"{motivo}, no verificable («{criterio[:80]}»): di qué prueba, orden o medida demuestra que "
                 "está hecha")
     return ""
+
+
+def criterio_de(root, key):
+    """Columna de criterio de la fila en la guía (o la fila entera si no tiene cuatro columnas)."""
+    partes = celdas(linea(leer(root, pr.P.guia), key))
+    return partes[-1] if len(partes) >= 4 else " ".join(partes[1:])
 
 
 def recortar(lineas, key, deps):

@@ -9,20 +9,10 @@ import time
 
 import pytest
 
-from ayuda import escribir_toml, simulado, usar
+from ayuda import simulado
 from codexnight import aislamiento, cola, integracion, proveedores
 from codexnight import proyecto as pr
-from codexnight.proyecto import cargar_proyecto
 
-
-
-@pytest.fixture
-def p30(tmp_path):
-    """Proyecto con el codexnight.toml de Orión 3.0 en tmp_path."""
-    escribir_toml(tmp_path)
-    p = usar(cargar_proyecto(tmp_path))
-    (tmp_path/p.registro).parent.mkdir(parents=True, exist_ok=True)
-    return p
 
 
 def test_partial_status_and_dependencies(tmp_path, p30):
@@ -266,7 +256,7 @@ def test_systemd(tmp_path):
     assert "Sin más filas" in log
     assert "O3-A03 intento" not in log
     # Los dos carriles trabajaron a la vez y sus filas vecinas se combinaron.
-    assert "[codex] O3-A01 intento 1" in log
+    assert "[codex] O3-A01 intento 1 · media · gpt-6.2-sol high" in log
     assert "[claude] O3-A02 intento 1" in log
     folder = next((tmp_path/"state").glob("*/ultima"))
     repo = folder/"repo"

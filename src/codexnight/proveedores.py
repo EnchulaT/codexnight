@@ -12,6 +12,7 @@ import time
 from codexnight import previo
 from codexnight import proyecto as pr
 from codexnight.aislamiento import claude_environment, equipment_lock, run
+from codexnight.cola import linea, nivel_inicial
 from codexnight.proyecto import ENV, LEVEL_NAMES, effective_level, level, timeout_seconds
 
 
@@ -27,8 +28,13 @@ EXEC = [CODEX, "exec", "-c", 'approval_policy="never"',
         "--sandbox", "workspace-write", "--no-subagents", "--ephemeral", "--json"]
 
 
+def nivel_de_partida(key, nivel=None):
+    """nivel fijo (pasos de un flujo) o el que aconseja el historial para la fila."""
+    return nivel or nivel_inicial(key)
+
+
 def codex_choice(key, attempt, nivel=None):
-    return CODEX_LEVELS[effective_level(key, attempt, nivel)]
+    return CODEX_LEVELS[effective_level(key, attempt, nivel_de_partida(key, nivel))]
 
 
 def graph_server(root):
@@ -50,11 +56,11 @@ OPUS = "claude-opus-5-5"
 
 
 def claude_model(key, attempt, nivel=None):
-    return (HAIKU, SONNET, OPUS)[effective_level(key, attempt, nivel)-1]
+    return (HAIKU, SONNET, OPUS)[effective_level(key, attempt, nivel_de_partida(key, nivel))-1]
 
 
 def claude_effort(key, attempt, nivel=None):
-    return "high" if effective_level(key, attempt, nivel) == 3 else "medium"
+    return "high" if effective_level(key, attempt, nivel_de_partida(key, nivel)) == 3 else "medium"
 
 
 def claude_command(root, cache, model, task, effort="medium"):
@@ -296,7 +302,19 @@ def plantilla():
     return dict(zip(parts[1::2], parts[2::2]))
 
 
-def armar_prompt(p, fila, error, solo_validar=False, carriles=1, contexto=True):
+LIMITE_REINTENTO = 20000  # caracteres del diff en un reintento
+
+
+def contexto_reintento(p, fila, diff):
+    """La línea de la fila en la guía y el diff del intento anterior, recortado."""
+    if len(diff) > LIMITE_REINTENTO:
+        diff = diff[:LIMITE_REINTENTO] + (f"\n… (diff recortado: {len(diff) - LIMITE_REINTENTO} caracteres más; "
+                                          "míralo con git diff)")
+    guia = (p.raiz/p.guia).read_text() if (p.raiz/p.guia).exists() else ""
+    return f"{linea(guia, fila) or '(fila no encontrada en la guía)'}\n\n{diff}"
+
+
+def armar_prompt(p, fila, error, solo_validar=False, carriles=1, contexto=True, reintento=""):
     """Prompt de una fila: plantilla genérica, párrafo propio del proyecto y, al final, la fila con su contexto."""
     secciones = plantilla()
     elegidas = ["inicio"]
@@ -305,17 +323,21 @@ def armar_prompt(p, fila, error, solo_validar=False, carriles=1, contexto=True):
     if solo_validar:
         elegidas.append("validar")
     propio = (p.raiz/p.prompt).read_text().strip() if p.prompt else ""
-    paquete = previo.paquete(p, p.raiz, fila) if contexto else ""
-    elegidas += ["trabajo", "leer_paquete" if paquete else "leer", "herramientas"]
+    if reintento:  # El reintento recibe el fallo y el diff, no todo el contexto otra vez.
+        paquete, lectura, final = contexto_reintento(p, fila, reintento), "leer_reintento", "reintento"
+    else:
+        paquete = previo.paquete(p, p.raiz, fila) if contexto else ""
+        lectura, final = ("leer_paquete" if paquete else "leer"), "contexto"
+    elegidas += ["trabajo", lectura, "herramientas"]
     elegidas += (["propio"] if propio else []) + ["cierre"] + (["evidencia"] if p.progreso else []) + ["final"]
     elegidas += (["medir"] if fila in p.horas and not solo_validar else []) + ["fila"]
-    elegidas += ["contexto"] if paquete else []
+    elegidas += [final] if paquete else []
     texto = "".join(secciones[nombre] for nombre in elegidas)
     return Template(texto).safe_substitute(
         fila=fila, nombre=p.nombre, registro=p.registro, guia=p.guia, progreso=p.progreso or "",
         candado=equipment_lock(), horas=p.horas.get(fila, 0), limite=p.horas.get(fila, 0) + p.margen.get(fila, 1),
-        error=error, propio=propio, contexto=paquete).rstrip()
+        error=error[:4000], propio=propio, contexto=paquete).rstrip()
 
 
-def prompt(key, error, validation_only=False, lanes=1):
-    return armar_prompt(pr.P, key, error, validation_only, lanes)
+def prompt(key, error, validation_only=False, lanes=1, retry=""):
+    return armar_prompt(pr.P, key, error, validation_only, lanes, reintento=retry)

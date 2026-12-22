@@ -40,6 +40,7 @@ class Proyecto:
     flujos: Path = Path("flujos")
     secciones: tuple = ("Interfaces", "Contratos")
     criterio: re.Pattern | None = None
+    revisor: dict | None = None
 
 
 def buscar_raiz(desde: Path) -> Path:
@@ -85,6 +86,13 @@ def cargar_proyecto(raiz: Path) -> Proyecto:
         criterio = re.compile(contexto["criterio"], re.I) if contexto.get("criterio") else None
     except re.error as exc:
         raise SinProyecto(f"El patrón [contexto] criterio de {ruta} no es válido: {exc}") from None
+    revisor = datos.get("revisor") or None
+    if revisor:
+        from codexnight.revisor import RevisorInvalido, validar
+        try:
+            validar(revisor)
+        except RevisorInvalido as exc:
+            raise SinProyecto(f"{ruta}: {exc}") from None
     return Proyecto(
         raiz=raiz,
         nombre=plan.get("nombre", raiz.name),
@@ -108,6 +116,7 @@ def cargar_proyecto(raiz: Path) -> Proyecto:
         flujos=Path(datos.get("flujos", {}).get("carpeta", "flujos")),
         secciones=tuple(contexto.get("secciones", ("Interfaces", "Contratos"))),
         criterio=criterio,
+        revisor=revisor,
     )
 
 

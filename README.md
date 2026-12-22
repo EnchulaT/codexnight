@@ -206,6 +206,12 @@ enlaces = ["models", "data/*.wav"]       # large local resources, symlinked (glo
 secciones = ["Interfaces", "Contratos", "Método"]  # guide headings always sent with every row
 criterio = '`|\d|pytest'                 # regex: replaces the built-in check of what is verifiable
 
+[revisor]                                # optional: local reviewer (OpenAI-compatible API)
+url = "http://127.0.0.1:8080/v1"         # must be on this machine or the LAN, unless remoto = true
+modelo = "local"                         # model name sent in the request
+# clave_entorno = "REVISOR_KEY"          # environment variable holding a bearer token, if needed
+# remoto = true                          # allow a non-local host: it receives your diffs
+
 [flujos]                                 # optional
 carpeta = "flujos"                       # where workflows live
 ```
@@ -281,7 +287,10 @@ comando = ["codexnight", "status"]
 | medium (`media`) | gpt-6.2-sol high | Sonnet 5.5 medium | 50 min |
 | hard (`dificil`) | gpt-6.3-astra medium | Opus 5.5 high | 100 min |
 
+* **Routing by history.** A row starts at its configured level, or lower if history proves it safe: the cheapest level that succeeded in at least 80 % of 5 or more attempts on rows of the same configured level. A row never starts above its configured level.
 * **Escalation.** Each failed attempt moves the row up one level. After three attempts the row is set aside: its work is saved in `fallidas/<ID>.patch` and the run continues. Three set-aside rows in a row stop the run, because that usually means the environment is broken.
+* **Retries with a diagnosis.** A retry does not resend the whole context. It gets the failure output, the row's guide line and the diff the previous attempt left in the copy (cut at 20,000 characters), and it is told not to explore the project again.
+* **Local reviewer.** With `[revisor]` configured, a local model with an OpenAI-compatible API (llama-server, Ollama, vLLM…) checks the diff against the row's criterion before the test suite runs. A "does not meet it" answer sends the row to a retry with the reviewer's reason, at most once per row. If the reviewer is not configured, does not respond or gives no clear answer, the step is skipped. Workflow `revisar` steps also use it instead of an agent. It costs no provider quota.
 * **Lanes.** The `codex` lane prefers Codex and the `claude` lane prefers Claude. When one provider reports a quota limit, that lane moves to the other provider and keeps the partial work. Test failures and network errors never trigger the switch.
 * **Estimates.** Once a level has three or more finished rows, its estimate becomes the median from `historial.jsonl`.
 * **Merging.** Validated rows are cherry-picked into an integration copy. The registry is merged row by row with a custom driver, and the evidence file is merged by union.

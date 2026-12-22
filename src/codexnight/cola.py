@@ -134,6 +134,39 @@ def candidates(root, skip):
     yield from sorted(ready, key=lambda k: (level(k), order.index(k)))
 
 
+MUESTRA, EXITO = 5, 0.8  # intentos mínimos y tasa de éxito para empezar una fila con un modelo más barato
+
+
+def tasas(tipo, entries=None):
+    """{nivel de modelo: (éxitos, intentos)} en las filas de ese tipo (su nivel configurado).
+
+    Cada entrada guarda los niveles que probó; todos menos el último fallaron, y el último acertó si hubo avance.
+    """
+    cuenta = {}
+    for e in history() if entries is None else entries:
+        niveles = e.get("niveles")
+        if e.get("nivel") != tipo or not niveles or e.get("rechazada"):
+            continue
+        for i, n in enumerate(niveles):
+            exitos, intentos = cuenta.get(n, (0, 0))
+            cuenta[n] = (exitos + (i == len(niveles)-1 and bool(e.get("avance"))), intentos + 1)
+    return dict(sorted(cuenta.items()))
+
+
+def nivel_inicial(key, entries=None):
+    """El nivel de modelo más barato que acierta en ≥ 80 % de al menos 5 intentos en filas del mismo tipo.
+
+    Nunca por encima del nivel configurado: solo se escala al fallar.
+    """
+    tipo = level(key)
+    cuenta = tasas(tipo, entries)
+    for n in range(1, tipo):
+        exitos, intentos = cuenta.get(n, (0, 0))
+        if intentos >= MUESTRA and exitos >= EXITO*intentos:
+            return n
+    return tipo
+
+
 def estimate_minutes(key, entries=None):
     table, defaults = levels()
     number = table.get(key, 2)

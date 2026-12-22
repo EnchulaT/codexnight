@@ -60,13 +60,18 @@ if not sys.argv[-1].startswith("Trabaja exclusivamente"):
     sys.exit()
 if not claude:
     assert "sandbox_workspace_write.network_access=true" in sys.argv
-    assert "gpt-6.2-sol" in sys.argv and 'model_reasoning_effort="high"' in sys.argv
+    assert any(m in sys.argv for m in ("gpt-6.2-sol", "gpt-6.3-astra"))  # el nivel lo comprueban las pruebas
     assert Path(".artefactos").resolve() == Path(sys.argv[sys.argv.index("--add-dir")+1])
 assert Path("models/existing").read_text() == "local"
 assert Path("benchmarks/corpus/example.wav").is_symlink()
 assert Path("venv").is_symlink()
 import re
 key = re.search(r"Fila asignada: (\\S+)\\.", sys.argv[-1]).group(1)
+try:  # Qué prompt recibió cada sesión (Claude corre en bwrap y no puede escribir fuera).
+    with open("PROMPTLOG", "a") as f:
+        f.write(key + " " + ("reintento" if "Esto es un reintento" in sys.argv[-1] else "nuevo") + "\\n")
+except OSError:
+    pass
 import time
 time.sleep(1.5)  # Que los dos carriles se solapen.
 Path(".artefactos/"+key).write_text("pesos")
@@ -108,7 +113,7 @@ def simulado(tmp_path):
     src.mkdir()
     escribir_toml(src)
     fake = tmp_path/"fake"
-    fake.write_text(FAKE.replace("RETRYFLAG", f"{tmp_path}/retry"))
+    fake.write_text(FAKE.replace("RETRYFLAG", f"{tmp_path}/retry").replace("PROMPTLOG", f"{tmp_path}/prompts.log"))
     fake.chmod(0o700)
     shim = tmp_path/"lanzador.py"
     shim.write_text(SHIM.format(estado=str(tmp_path/"state"), shim=str(shim), fake=str(fake)))
