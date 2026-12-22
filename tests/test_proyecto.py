@@ -120,3 +120,26 @@ def test_prompt_validar(tmp_path):
     from codexnight.cli import armar_prompt
     texto = armar_prompt(_proyecto_prompt(tmp_path), "O3-A05", "", solo_validar=True)
     assert "Solo diagnostica" in texto and "reloj real" not in texto
+
+
+def _init(tmp_path, monkeypatch):
+    import sys
+    from codexnight import cli
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["codexnight", "init"])
+    cli.main()
+
+
+def test_init_crea_valido(tmp_path, monkeypatch, capsys):
+    _init(tmp_path, monkeypatch)
+    p = cargar_proyecto(tmp_path)
+    assert (p.nombre, p.prefijo, str(p.registro)) == (tmp_path.name, "T", "docs/tareas.md")
+    assert "docs/plan.md" in capsys.readouterr().out
+
+
+def test_init_no_sobrescribe(tmp_path, monkeypatch):
+    (tmp_path / "codexnight.toml").write_text("mío\n")
+    with pytest.raises(SystemExit) as salida:
+        _init(tmp_path, monkeypatch)
+    assert salida.value.code == 1
+    assert (tmp_path / "codexnight.toml").read_text() == "mío\n"

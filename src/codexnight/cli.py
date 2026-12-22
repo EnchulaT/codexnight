@@ -1173,7 +1173,44 @@ def worker(folder, args):
         args.previous, folder = folder, new
 
 
-ACTIONS = ["start", "status", "stop", "plan", "yo", "log", "resume", "apply", "preview", "help"]
+ACTIONS = ["start", "status", "stop", "plan", "yo", "log", "resume", "apply", "init", "preview", "help"]
+
+TOML_INICIAL = """\
+[plan]
+nombre = {nombre}  # aparece en el prompt de los agentes
+registro = "docs/tareas.md"  # tabla | ID | Versión | Unidad | Estado | Evidencia |
+guia = "docs/plan.md"  # tabla | ID · unidad | Dependencias | Qué hacer | Criterio |
+prefijo = "T"  # las filas se llaman T-A01, T-A02, T-B01…
+# progreso = "docs/progreso.md"  # opcional: la evidencia se enlaza y se añade aquí
+# prompt = "docs/codexnight-prompt.md"  # opcional: párrafo propio del proyecto para los agentes
+
+[pruebas]
+suite = ["python3", "-m", "pytest", "-q"]  # se ejecuta sin red en bubblewrap
+"""
+
+AYUDA_INICIAL = """\
+Creado codexnight.toml. Faltan los dos archivos del plan:
+
+docs/tareas.md (registro; el agente actualiza el estado y la evidencia):
+| ID | Versión | Unidad | Estado | Evidencia |
+|---|---|---|---|---|
+| T-A01 | 0.1 | Primera tarea | pendiente | — |
+
+docs/plan.md (guía; dependencias y criterio de cada fila):
+| Fila | Dependencias | Qué hacer | Pruebas y criterio |
+|---|---|---|---|
+| T-A01 · Primera tarea | — | Qué hay que hacer. | Cómo se comprueba. |
+"""
+
+
+def init(folder):
+    """Escribe un codexnight.toml de partida. No sobrescribe uno existente."""
+    target = folder/"codexnight.toml"
+    if target.exists():
+        print(f"Ya existe {target}; no se toca.", file=sys.stderr)
+        sys.exit(1)
+    target.write_text(TOML_INICIAL.format(nombre=json.dumps(folder.name, ensure_ascii=False)))
+    print(AYUDA_INICIAL, end="")
 
 
 def quotas(report):
@@ -1432,7 +1469,8 @@ def main():
   log     informe completo de la última ejecución
   stop    detiene el servicio
   resume  continúa la última copia con presupuestos nuevos
-  apply   aplica al proyecto lo validado (sin commit)""")
+  apply   aplica al proyecto lo validado (sin commit)
+  init    crea un codexnight.toml de partida en la carpeta actual""")
     parser.add_argument("action", nargs="?", default="start", metavar="acción")
     parser.add_argument("--hours", type=float)
     parser.add_argument("--until", metavar="HH:MM")
@@ -1455,6 +1493,17 @@ def main():
         Path(sys.argv[3]).write_text(merged)
         return
     args = parser.parse_args()
+    if not args.worker:
+        matches = [a for a in ACTIONS if a.startswith(args.action.rstrip(",."))]
+        if len(matches) != 1:
+            parser.error(f"acción desconocida «{args.action}». Usa: {', '.join(ACTIONS[:-2])}")
+        args.action = matches[0]
+        if args.action == "help":
+            parser.print_help()
+            return
+        if args.action == "init":
+            init(Path.cwd())
+            return
     try:
         configurar(cargar_proyecto(buscar_raiz(Path.cwd())))
     except SinProyecto as exc:
@@ -1476,13 +1525,6 @@ def main():
             notify(f"Terminó. {done}/{len(groups)} hechas · {ready} listas para el agente · {mine} te esperan")
         except Exception:
             notify("Terminó la ejecución. Consulta codexnight status")
-        return
-    matches = [a for a in ACTIONS if a.startswith(args.action.rstrip(",."))]
-    if len(matches) != 1:
-        parser.error(f"acción desconocida «{args.action}». Usa: {', '.join(ACTIONS[:-2])}")
-    args.action = matches[0]
-    if args.action == "help":
-        parser.print_help()
         return
     current = STATE/"ultima"
     latest = current/"repo" if copy_ready(current/"repo") else P.raiz
