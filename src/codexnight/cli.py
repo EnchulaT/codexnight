@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess as sp
 import sys
 
-from codexnight import gasto, pasos
+from codexnight import gasto, pasos, yo
 from codexnight import proyecto as pr
 from codexnight.cola import classify
 from codexnight.informe import notify, overview, registro_vigente, show_mine, show_plan, show_status
@@ -85,7 +85,8 @@ acciones:
           Sin --hours ni --until sigue en ciclos de 9 h hasta que solo quede lo tuyo
   status  progreso, tarea en curso, cuotas, estimado y últimos eventos
   plan    cola ordenada por dificultad, con modelo y estimado de cada fila
-  yo      lo que solo puedes hacer tú (pruebas físicas, escucha, voz)
+  yo      lo que solo puedes hacer tú (pruebas físicas, escucha, voz); en una terminal, guiado:
+          instrucciones, comando, resultado y marca de hecho. yo hecho <fila> [--nota "…"] la marca directa
   log     informe completo de la última ejecución
   stop    detiene el servicio
   resume  continúa la última copia con presupuestos nuevos
@@ -105,6 +106,7 @@ acciones:
     parser.add_argument("--solo-claude", action="store_true",
                         help="un solo carril con Claude; no usa Codex (para cuando no hay sesión de Codex)")
     parser.add_argument("--una-vez", action="store_true", help="un solo ciclo, sin encadenar")
+    parser.add_argument("--nota", default="", help="yo hecho: cómo fue, para la evidencia")
     parser.add_argument("--dias", type=int, default=7, help="gasto: días que abarca el informe")
     parser.add_argument("--texto", action="store_true", help="status: salida plana, para scripts")
     parser.add_argument("--aqui", action="store_true", help="flujo correr: en esta terminal, sin systemd")
@@ -181,7 +183,17 @@ acciones:
         show_plan(latest)
         return
     if args.action == "yo":
-        show_mine(latest)
+        if args.extra[:1] == ["hecho"]:
+            if len(args.extra) < 2:
+                parser.error("Uso: codexnight yo hecho <fila> [--nota \"cómo fue\"]")
+            try:
+                print(f"{args.extra[1]}: {yo.marcar_fila(args.extra[1], args.nota)}. Evidencia anotada.")
+            except yo.NadaQueMarcar as exc:
+                parser.error(str(exc))
+        elif sys.stdin.isatty() and sys.stdout.isatty():
+            yo.guiado()
+        else:
+            show_mine(latest)
         return
     if args.action == "log":
         report = current/"informe.txt"

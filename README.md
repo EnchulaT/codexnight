@@ -227,7 +227,7 @@ carpeta = "flujos"                       # where workflows live
 | `codexnight start` | New run. Carries over validated and pending work from the last run. Without `--hours` or `--until`, it keeps going in 9 h cycles until only human tasks are left. |
 | `codexnight status` | Progress bar, what each lane is doing, quotas, the remaining estimate and recent events. `--texto` is accepted for scripts; the output is plain either way. |
 | `codexnight plan` | The agent queue, easiest first, with the model and estimate for each row. |
-| `codexnight yo` | What only you can do, with a link to the evidence. |
+| `codexnight yo` | What only you can do. In a terminal it is guided: pick an item, read its instructions, run its command (the output is saved), give the result, and mark it done. The registry row moves on (`verificada, pendiente de presencia: …` becomes `verificada`, `bloqueada (presencia: …)` becomes `pendiente`), the evidence file gets an entry, and rows waiting on it are unblocked. Waiting workflow steps are listed too. `codexnight yo hecho <row> --nota "…"` marks one directly; piped, it prints the list. |
 | `codexnight log` | The full technical report of the last run. |
 | `codexnight stop` | Stop the service, even in the middle of a row. |
 | `codexnight resume` | Continue the last copy with new limits. |

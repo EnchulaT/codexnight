@@ -208,7 +208,9 @@ class Tablero(App):
         lineas = [f"{t['fila']} {t['titulo']}\n  {t['accion']}" for t in d.get("tuyo", [])]
         lineas += [f"Flujo {f['flujo']}: {f['titulo']}\n  cuando termines: codexnight flujo hecho {f['flujo']}"
                    for f in d.get("flujos_tuyos", [])]
-        self.push_screen(Detalle("Lo tuyo", "\n\n".join(lineas) or "Nada te espera por ahora."))
+        texto = "\n\n".join(lineas) + "\n\nPaso a paso, con el comando y la marca de hecho: codexnight yo" if lineas \
+            else "Nada te espera por ahora."
+        self.push_screen(Detalle("Lo tuyo", texto))
 
     def action_flujos(self):
         self.confirmar = ""

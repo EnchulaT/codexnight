@@ -86,3 +86,13 @@ Contabilidad en `gasto.db` (`gasto.py`, SQLite con WAL en el directorio de estad
 - Decidido: el informe semanal es una orden, no una tarea programada; un flujo con un paso `comando` puede lanzarlo cada semana.
 
 Pruebas en `tests/test_gasto.py`: tablas y resumen, ventana de días, propuestas de bajar, de subir y de minutos, sin datos, y una ejecución simulada completa en la que `gasto.db` y el informe cuadran fila a fila con `historial.jsonl`, y las sesiones de cada fila suman su total. 79 pruebas pasan.
+
+## CN-B08
+`codexnight yo` guiado (`yo.py`).
+- `pendientes`: filas del grupo «tuya» del registro vigente, con la acción (el texto tras «presencia:») y su comando (el primer tramo entre comillas invertidas), y los pasos `yo` de los flujos que esperan, con sus instrucciones y su comando.
+- En una terminal, `guiado`: elegir, ver qué hacer, `c` correr el comando (sin shell, en la raíz del proyecto; la salida se muestra y se guarda en `STATE/yo/`), anotar el resultado y `h` marcar hecho, con confirmación. Si la salida no es una terminal, la lista de siempre. `codexnight yo hecho <fila> --nota "…"` marca sin preguntar.
+- `marcar_fila`: «X, pendiente de presencia: …» pasa a X; «bloqueada (presencia: …)» pasa a «pendiente» (vuelve a la cola del agente). Añade a la evidencia la acción, el comando, dónde quedó su salida y el resultado, y enlaza la fila si no tenía enlace. Las filas cuyo estado nombra a la marcada («pendiente de a01») dejan de esperar.
+- Si la fila vive en la copia de la última ejecución, se marca allí: commit, `cambios.patch` al día y `suite.json` movida al nuevo HEAD (solo cambian el registro y la evidencia). Con el servicio en marcha se niega y pide detenerlo. El proyecto no se toca hasta `apply`.
+- Decidido: el guiado es texto en la terminal, no una pantalla del tablero; el panel «lo tuyo» remite a `codexnight yo`. Un paso `yo` de un flujo se marca con `flujos.hecho`, igual que `codexnight flujo hecho`.
+
+Pruebas en `tests/test_yo.py`: estados tras la acción humana, lista con comandos, marca que desbloquea la fila que esperaba, marca en la copia de la ejecución (parche y suite al día, se niega con el servicio activo), guiado de una fila y de un flujo con respuestas simuladas, y `codexnight yo hecho`. 86 pruebas pasan.
