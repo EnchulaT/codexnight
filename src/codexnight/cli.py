@@ -9,10 +9,9 @@ import sys
 
 from codexnight import pasos
 from codexnight import proyecto as pr
-from codexnight.aislamiento import git
 from codexnight.cola import classify
 from codexnight.informe import notify, overview, registro_vigente, show_mine, show_plan, show_status
-from codexnight.integracion import Supervisor, merge_rows
+from codexnight.integracion import Supervisor, aplicar, detener, merge_rows
 from codexnight.proveedores import EXEC
 from codexnight.proyecto import buscar_raiz, cargar_proyecto, configurar, marcar_ultima, nueva_ejecucion, SinProyecto
 
@@ -30,7 +29,8 @@ def worker(folder, args):
         args.previous, folder = folder, new
 
 
-ACTIONS = ["start", "status", "stop", "plan", "yo", "log", "resume", "apply", "init", "flujo", "preview", "help"]
+ACTIONS = ["start", "status", "stop", "plan", "yo", "log", "resume", "apply", "init", "flujo", "tablero", "preview",
+           "help"]
 TOML_INICIAL = """\
 [plan]
 nombre = {nombre}  # aparece en el prompt de los agentes
@@ -71,7 +71,11 @@ def init(folder):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(
-        prog="codexnight", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, epilog="""acciones:
+        prog="codexnight", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, epilog="""Sin acción: el tablero en una terminal; status en texto si la salida no es una terminal;
+start si se pasan opciones de ejecución (--until, --hours, --una-vez…).
+
+acciones:
+  tablero tablero de terminal: cola, carriles, gasto y lo tuyo (p pausa, d detener, a aplicar)
   start   ejecución nueva; arrastra lo validado y lo pendiente de la anterior.
           Sin --hours ni --until sigue en ciclos de 9 h hasta que solo quede lo tuyo
   status  progreso, tarea en curso, cuotas, estimado y últimos eventos
@@ -84,7 +88,7 @@ def main():
   init    crea un codexnight.toml de partida en la carpeta actual
   flujo   flujos/*.toml: flujo lista | nuevo <n> | correr <n> [--aqui] | programar <n> [--quitar]
           | hecho <n> (marca hecho el paso tuyo que espera)""")
-    parser.add_argument("action", nargs="?", default="start", metavar="acción")
+    parser.add_argument("action", nargs="?", metavar="acción")
     parser.add_argument("extra", nargs="*", metavar="argumentos", help=argparse.SUPPRESS)
     parser.add_argument("--hours", type=float)
     parser.add_argument("--until", metavar="HH:MM")
@@ -96,6 +100,7 @@ def main():
     parser.add_argument("--solo-claude", action="store_true",
                         help="un solo carril con Claude; no usa Codex (para cuando no hay sesión de Codex)")
     parser.add_argument("--una-vez", action="store_true", help="un solo ciclo, sin encadenar")
+    parser.add_argument("--texto", action="store_true", help="status: salida plana, para scripts")
     parser.add_argument("--aqui", action="store_true", help="flujo correr: en esta terminal, sin systemd")
     parser.add_argument("--quitar", action="store_true", help="flujo programar: quita el temporizador")
     parser.add_argument("--de-nuevo", action="store_true", help="flujo correr: desde el primer paso")
@@ -110,6 +115,10 @@ def main():
         Path(sys.argv[3]).write_text(merged)
         return
     args = parser.parse_args()
+    if args.action is None:
+        ejecucion = (args.hours is not None or args.until or args.una_vez or args.limpio or args.tokens
+                     or args.tasks != 30 or args.carriles != 2 or args.solo_claude)
+        args.action = "start" if ejecucion else "tablero" if sys.stdout.isatty() else "status"
     if not args.worker:
         matches = [a for a in ACTIONS if a.startswith(args.action.rstrip(",."))]
         if len(matches) != 1:
@@ -145,6 +154,15 @@ def main():
         return
     if args.action == "flujo":
         sys.exit(pasos.orden(args.extra, args))
+    if args.action == "tablero":
+        try:
+            from codexnight import tablero
+        except ImportError:
+            print("El tablero necesita Textual (pip install textual). Mientras, codexnight status:\n")
+            args.action = "status"
+        else:
+            tablero.abrir()
+            return
     current = pr.STATE/"ultima"
     latest = registro_vigente(current)
     if args.action in ("plan", "preview"):
@@ -162,8 +180,7 @@ def main():
         return
     ctl = ["systemctl", "--user"]
     if args.action == "stop":
-        sp.run(ctl+["stop", pr.UNIT+"-relevo"], stderr=sp.DEVNULL)
-        sp.run(ctl+["stop", pr.UNIT], check=True)
+        print(detener())
         return
     active = sp.run(ctl+["is-active", "--quiet", pr.UNIT]).returncode == 0
     if args.action == "status":
@@ -173,14 +190,10 @@ def main():
     if active:
         parser.error("Ya está en ejecución. Usa codexnight status")
     if args.action == "apply":
-        if not current.exists():
-            parser.error("Todavía no hay ninguna ejecución")
-        patch = current.resolve(strict=True)/"cambios.patch"
-        if not patch.is_file():
-            parser.error("Sin parche validado")
-        git(pr.P.raiz, "apply", "--check", str(patch))
-        git(pr.P.raiz, "apply", str(patch))
-        print("Parche aplicado sin preparar ni confirmar cambios en el proyecto")
+        try:
+            print(aplicar())
+        except RuntimeError as exc:
+            parser.error(str(exc))
         return
     if args.until:
         now = datetime.now()

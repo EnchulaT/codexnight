@@ -9,7 +9,7 @@ import time
 from codexnight import proyecto as pr
 from codexnight.aislamiento import git
 from codexnight.cola import candidates, classify, dependencies, estimate_minutes, history, hours_text, rows
-from codexnight.proveedores import claude_model, codex_choice
+from codexnight.proveedores import claude_model, codex_choice, parse_usage, weighted
 from codexnight.proyecto import DONE, LEVEL_NAMES, level
 
 
@@ -187,6 +187,8 @@ def show_status(current, active, relay):
         print(bold("codexnight está detenido") + " · para seguir: codexnight")
     if relay:
         print("Además sigue activo el relevo de una ejecución anterior")
+    if (pr.STATE/"pausa").exists():
+        print("En pausa: los agentes terminan lo que tienen y no empiezan filas nuevas")
     root = folder/"repo"
     plan_root = registro_vigente(folder)
     try:
@@ -280,6 +282,81 @@ def show_status(current, active, relay):
             print("\n" + bold("Lo último que pasó") + "  (detalle técnico: codexnight log)")
             for line in events[-7:]:
                 print("  " + line)
+
+
+_USO = {}  # (ruta, mtime) → (completa, uso): los registros terminados no se releen
+
+
+def uso_registro(log):
+    clave = (log, log.stat().st_mtime)
+    if clave not in _USO:
+        _USO[clave] = parse_usage(log)
+    return _USO[clave]
+
+
+def gasto(folder):
+    """Sesiones y tokens por proveedor en una ejecución, con la cuota agotada si sigue vigente."""
+    total = {p: {"sesiones": 0, "tokens": 0, "nuevos": 0, "salida": 0, "caché": 0, "cuota_hasta": ""}
+             for p in ("codex", "claude")}
+    for log in sorted(folder.glob("*.jsonl")) if folder.exists() else []:
+        provider = log.stem.rsplit("-", 1)[-1]
+        if provider not in total:
+            continue
+        _, use = uso_registro(log)
+        cuenta = total[provider]
+        cuenta["sesiones"] += 1
+        cuenta["tokens"] += weighted(use)
+        for campo in ("nuevos", "salida", "caché"):
+            cuenta[campo] += use[campo]
+    for provider, until in quotas(folder/"informe.txt").items():
+        if provider in total:
+            total[provider]["cuota_hasta"] = f"{until:%H:%M}"
+    return total
+
+
+def flujos_tuyos():
+    """Flujos parados en un paso tuyo, con lo que piden."""
+    tuyos = []
+    for pendiente in sorted((pr.STATE/"flujos").glob("*/yo.json")):
+        try:
+            datos = json.loads(pendiente.read_text())
+        except ValueError:
+            continue
+        if not datos.get("hecho"):
+            tuyos.append({"flujo": pendiente.parent.name, "titulo": datos.get("titulo", "")})
+    return tuyos
+
+
+def datos_tablero(current, activo):
+    """Todo lo que muestra el tablero, leído del estado en disco."""
+    folder = current.resolve() if current.exists() else current
+    root = registro_vigente(folder)
+    table, groups = rows(root), classify(root)
+    states = lane_states(folder) if activo else {}
+    busy = {s.get("tarea") for s in states.values()}
+    cola = [{"fila": k, "titulo": table[k][1], "nivel": LEVEL_NAMES[level(k)], "minutos": estimate_minutes(k)}
+            for k in candidates(root, busy)]
+    carriles = [{"carril": name, "fila": s.get("tarea", ""), "titulo": table.get(s.get("tarea"), ("", ""))[1],
+                 "modelo": friendly_model(s.get("modelo", "")), "fase": PHASE_TEXT.get(s.get("fase"), s.get("fase", "")),
+                 "segundos": time.time() - s["inicio"] if s.get("tarea") and s.get("inicio") else 0,
+                 "tokens": s.get("tokens", 0) if s.get("tarea") else 0, "intento": s.get("intento", 1)}
+                for name, s in states.items()]
+    tuyo = []
+    for key, group in groups.items():
+        if group in ("tuya", "técnica", "revisar"):
+            status = table[key][2]
+            accion = status.split("presencia:", 1)[1].strip().removesuffix(")") if "presencia:" in status else status
+            tuyo.append({"fila": key, "titulo": table[key][1], "accion": accion, "grupo": group})
+    report = folder/"informe.txt"
+    titles = {k: v[1] for k, v in table.items()}
+    eventos = [e for e in (friendly_event(line, titles) for line in report.read_text().splitlines()
+                           if re.match(r"\d{4}-\d\d-\d\d ", line)) if e] if report.exists() else []
+    hechas = sum(g == "hecha" for g in groups.values())
+    return {"activo": activo, "pausa": (pr.STATE/"pausa").exists(), "proyecto": pr.P.nombre,
+            "avance": round(100*hechas/len(groups)) if groups else 0, "hechas": hechas, "total": len(groups),
+            "cola": cola[:8], "mas_cola": max(0, len(cola) - 8),
+            "espera": sum(g == "espera" for g in groups.values()), "carriles": carriles,
+            "gasto": gasto(folder), "tuyo": tuyo, "flujos_tuyos": flujos_tuyos(), "eventos": eventos[-6:]}
 
 
 def show_mine(root):

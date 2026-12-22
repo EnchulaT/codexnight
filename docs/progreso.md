@@ -36,3 +36,13 @@ Flujos en `flujos/*.toml` (carpeta configurable con `[flujos] carpeta`). `flujos
 - El supervisor toma un candado por proyecto, así que un paso `filas` y `codexnight start` no trabajan a la vez.
 
 Pruebas en `tests/test_flujos.py`: diez errores de esquema, alta y lista, unidades de systemd, un comando que falla, la espera con presupuesto, y un flujo con los siete tipos de paso más uno encadenado en el proyecto simulado. 47 pruebas pasan.
+
+## CN-B03
+Tablero de terminal con Textual (`tablero.py`): cuatro paneles (cola, carriles, gasto por proveedor y lo tuyo) que se refrescan cada 2 s leyendo el estado en disco (`informe.datos_tablero`).
+- Teclas: `p` pausa, `d` detener y `a` aplicar (las dos últimas piden pulsar dos veces), `y` lo tuyo, `f` flujos, `r` refrescar, `q` salir.
+- La pausa es la marca `STATE/pausa`: los carriles terminan lo que tienen y no toman filas nuevas. `status` la muestra.
+- Cada carril escribe sus tokens en `estado.json`; el gasto suma los registros de la ejecución, con la caché a 0,1 y la cuota agotada si sigue vigente. Los registros terminados no se releen.
+- `codexnight` sin argumentos: el tablero en una terminal, `status` si la salida no es una terminal, `start` si se pasan opciones de ejecución. Si falta Textual, cae a `status`.
+- `detener` y `aplicar` salen de `main` a `integracion`; `lane_patch`, `apply_patch`, `carry_over` y `set_aside` pasan a `aislamiento`, para que `integracion` siga bajo 500 líneas.
+
+Pruebas en `tests/test_tablero.py`: datos del tablero, pausa del supervisor, los cuatro paneles y las teclas sin pantalla (`run_test`), y el arranque sin argumentos sin terminal. 51 pruebas pasan.

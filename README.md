@@ -86,7 +86,7 @@ Along the way it:
 
 ### Built With
 
-* [![Python][python-shield]][python-url] (standard library only)
+* [![Python][python-shield]][python-url] (standard library, plus [Textual](https://textual.textualize.io/) for the dashboard)
 * [systemd](https://systemd.io/) user services
 * [bubblewrap](https://github.com/containers/bubblewrap) sandboxes
 * [Git](https://git-scm.com/) worktrees and a custom row-by-row merge driver
@@ -203,8 +203,10 @@ enlaces = ["models", "data/*.wav"]       # large local resources, symlinked (glo
 
 | Command | What it does |
 |---|---|
-| `codexnight` / `codexnight start` | New run. Carries over validated and pending work from the last run. Without `--hours` or `--until`, it keeps going in 9 h cycles until only human tasks are left. |
-| `codexnight status` | Progress bar, what each lane is doing, quotas, the remaining estimate and recent events. |
+| `codexnight` | In a terminal, opens the dashboard. Piped or in a script, prints `status`. With run options (`--hours`, `--until`, `--una-vez`…), starts a run. |
+| `codexnight tablero` | The terminal dashboard: queue, lanes, spend per provider and your tasks. Keys: `p` pause, `d` stop, `a` apply the patch (press twice to confirm), `y` your tasks, `f` workflows, `q` quit. |
+| `codexnight start` | New run. Carries over validated and pending work from the last run. Without `--hours` or `--until`, it keeps going in 9 h cycles until only human tasks are left. |
+| `codexnight status` | Progress bar, what each lane is doing, quotas, the remaining estimate and recent events. `--texto` is accepted for scripts; the output is plain either way. |
 | `codexnight plan` | The agent queue, easiest first, with the model and estimate for each row. |
 | `codexnight yo` | What only you can do, with a link to the evidence. |
 | `codexnight log` | The full technical report of the last run. |
@@ -294,7 +296,7 @@ comando = ["codexnight", "status"]
 
 - [x] 0.1: extract from its original project and read any project from `codexnight.toml`
 - [x] 0.2: programmable workflows (`flujos/*.toml`) for agent and human steps
-- [ ] 0.2: Textual terminal dashboard
+- [x] 0.2: Textual terminal dashboard
 - [ ] 0.2: lower token spend: pre-checks without a model, minimal context, history-based routing, a cheap local reviewer, selective tests, cost accounting
 
 See [docs/plan.md](docs/plan.md) for the full plan (in Spanish) and the [open issues](https://github.com/EnchulaT/codexnight/issues) for proposed features and known issues.

@@ -9,7 +9,7 @@ import threading
 import time
 
 from codexnight import proyecto as pr
-from codexnight.aislamiento import common_dir, extras, git, prepare_resources, run_suite, snapshot
+from codexnight.aislamiento import apply_patch, carry_over, common_dir, extras, git, lane_patch, prepare_resources, run_suite, set_aside, snapshot
 from codexnight.cola import candidates, parse_rows, record, rows, validate
 from codexnight.proveedores import CODEX_LEVELS, GRAPH, HAIKU, OPUS, SONNET, build_graph, dispatch, parse_log, prompt, quota
 from codexnight.proyecto import ENV, LEVEL_NAMES, level
@@ -58,71 +58,35 @@ def setup_integration(root):
         " ".join(pr.LANZADOR) + f" --merge-rows %O %A %B {pr.P.prefijo}")
 
 
-def lane_patch(repo):
-    """Diferencia sin confirmar de una copia, con los archivos nuevos admitidos."""
-    new = extras(repo)
-    if new:
-        git(repo, "add", "-N", "--", *new)
-    try:
-        return git(repo, "diff", "--binary", "HEAD")
-    finally:
-        if new:
-            git(repo, "reset", "-q", "--", *new)
+def pausar(activa):
+    """Con la pausa puesta, los carriles terminan lo que tienen y no toman filas nuevas."""
+    marca = pr.STATE/"pausa"
+    if activa:
+        pr.STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        marca.touch()
+    else:
+        marca.unlink(missing_ok=True)
 
 
-def apply_patch(repo, patch):
-    """Aplica con tres vías sin dejar nada preparado. Devuelve True si aplicó limpio."""
-    applied = sp.run(["git", "-c", "core.hooksPath=/dev/null", "apply", "--3way"], cwd=repo,
-                     input=patch, capture_output=True)
-    sp.run(["git", "reset", "-q"], cwd=repo, capture_output=True)
-    return applied.returncode == 0
+def detener():
+    sp.run(["systemctl", "--user", "stop", pr.UNIT+"-relevo"], stderr=sp.DEVNULL)
+    sp.run(["systemctl", "--user", "stop", pr.UNIT], check=True)
+    return "Servicio detenido. El avance se conserva: codexnight resume"
 
 
-def carry_over(previous, root, note):
-    """Trae los commits validados de la ejecución anterior. Devuelve el avance pendiente por fila."""
-    old = previous/"repo"
-    if not (old/".git").exists():
-        return {}
-    try:
-        git(root, "fetch", "-q", "--no-tags", str(old),
-            "+refs/heads/codexnight:refs/anterior/head", "+refs/tags/base:refs/anterior/base")
-    except sp.CalledProcessError:
-        note(f"No se pudo leer la ejecución anterior {previous.name}")
-        return {}
-    commits = git(root, "rev-list", "--reverse", "refs/anterior/base..refs/anterior/head").decode().split()
-    for commit in commits:
-        picked = sp.run(["git", "-c", "core.hooksPath=/dev/null", "cherry-pick", "--allow-empty",
-                         "--keep-redundant-commits", commit], cwd=root, capture_output=True)
-        if picked.returncode:
-            sp.run(["git", "cherry-pick", "--abort"], cwd=root, capture_output=True)
-            note(f"Arrastre detenido en {commit[:7]} por conflicto con el proyecto. Revisa {previous}")
-            return {}
-    if commits:
-        note(f"Arrastradas {len(commits)} tareas validadas de {previous.name}")
-    carried = {}
-    # Diseño anterior con una sola copia y diseño por carriles.
-    places = [(previous/"pendiente", old)] + [
-        (lane/"pendiente", lane/"repo") for lane in sorted((previous/"carriles").glob("*"))]
-    for pending, repo in places:
-        if not pending.exists() or not (repo/".git").exists():
-            continue
-        key = pending.read_text().strip()
-        patch = lane_patch(repo)
-        if patch:
-            logs = sorted(previous.glob(f"{key}-*.jsonl"), key=lambda p: p.stat().st_mtime)
-            carried[key] = (patch, logs[-1] if logs else None)
-    return carried
-
-
-def set_aside(root, folder, key, note):
-    """Guarda el intento fallido aparte y deja la copia limpia para seguir con otra fila."""
-    patch = lane_patch(root)
-    if patch:
-        (folder/"fallidas").mkdir(exist_ok=True)
-        (folder/"fallidas"/f"{key}.patch").write_bytes(patch)
-    git(root, "checkout", "-q", "--", ".")
-    git(root, "clean", "-qfd")
-    note(f"{key} apartada tras tres intentos. Intento guardado en fallidas/{key}.patch")
+def aplicar():
+    """Aplica al proyecto el parche validado de la última ejecución, sin preparar ni confirmar."""
+    current = pr.STATE/"ultima"
+    if not current.exists():
+        raise RuntimeError("Todavía no hay ninguna ejecución")
+    patch = current.resolve(strict=True)/"cambios.patch"
+    if not patch.is_file():
+        raise RuntimeError("Sin parche validado")
+    checked = sp.run(["git", "apply", "--check", str(patch)], cwd=pr.P.raiz, capture_output=True, text=True)
+    if checked.returncode:
+        raise RuntimeError("El parche no aplica limpio: " + checked.stderr.strip()[:300])
+    git(pr.P.raiz, "apply", str(patch))
+    return "Parche aplicado sin preparar ni confirmar cambios en el proyecto"
 
 
 class Lane:
@@ -236,6 +200,7 @@ class Lane:
                 outcome, count = dispatch(self.root, sup.cache, sup.folder, key, attempt, task, sup.deadline,
                                           sup.cooldown, self.note, sup.budget_left(), self.name, self.phase)
                 task_tokens += count
+                self.phase(tokens=task_tokens)
                 total = sup.add_tokens(count)
                 self.note(f"Tokens reportados {count}, acumulados {total}")
                 if outcome == "plazo":
@@ -346,6 +311,12 @@ class Supervisor:
             while True:
                 if self.reason or self.out_of_budget():
                     return None
+                if (pr.STATE/"pausa").exists():
+                    # En pausa: lo que está en curso termina y no empieza nada nuevo.
+                    if lane.state.get("fase") != "en pausa":
+                        lane.phase(fase="en pausa", tarea="", modelo="")
+                    self.cv.wait(self.poll)
+                    continue
                 if lane.pending.exists():
                     options = [lane.pending.read_text().strip()]
                 else:

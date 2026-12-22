@@ -85,13 +85,13 @@ def test_carry_pending_and_set_aside(tmp_path, p30):
     (prev/"pendiente").write_text("O3-A07")
     notes = []
     aislamiento.snapshot(src, new/"repo")
-    carried = integracion.carry_over(prev, new/"repo", notes.append)
+    carried = aislamiento.carry_over(prev, new/"repo", notes.append)
     root = new/"repo"
-    assert integracion.apply_patch(root, carried["O3-A07"][0])
+    assert aislamiento.apply_patch(root, carried["O3-A07"][0])
     assert (root/"a.py").read_text() == "dos\n"
     assert (root/"medida.jsonl").exists()
     assert aislamiento.git(root, "diff", "--cached", "--name-only") == b""
-    integracion.set_aside(root, new, "O3-A07", notes.append)
+    aislamiento.set_aside(root, new, "O3-A07", notes.append)
     assert aislamiento.git(root, "status", "--porcelain") == b""
     assert b"medida.jsonl" in (new/"fallidas/O3-A07.patch").read_bytes()
     assert (root/"venv").is_symlink()

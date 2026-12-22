@@ -159,3 +159,70 @@ def run_suite_unlocked(root, prefix, deadline, note):
                 return f"pytest salió con {rc}. " + result[-2000:]
             note("Reintentando solo pytest. Se conserva el trabajo y la medición")
     return ""
+
+
+def lane_patch(repo):
+    """Diferencia sin confirmar de una copia, con los archivos nuevos admitidos."""
+    new = extras(repo)
+    if new:
+        git(repo, "add", "-N", "--", *new)
+    try:
+        return git(repo, "diff", "--binary", "HEAD")
+    finally:
+        if new:
+            git(repo, "reset", "-q", "--", *new)
+
+
+def apply_patch(repo, patch):
+    """Aplica con tres vías sin dejar nada preparado. Devuelve True si aplicó limpio."""
+    applied = sp.run(["git", "-c", "core.hooksPath=/dev/null", "apply", "--3way"], cwd=repo,
+                     input=patch, capture_output=True)
+    sp.run(["git", "reset", "-q"], cwd=repo, capture_output=True)
+    return applied.returncode == 0
+
+
+def carry_over(previous, root, note):
+    """Trae los commits validados de la ejecución anterior. Devuelve el avance pendiente por fila."""
+    old = previous/"repo"
+    if not (old/".git").exists():
+        return {}
+    try:
+        git(root, "fetch", "-q", "--no-tags", str(old),
+            "+refs/heads/codexnight:refs/anterior/head", "+refs/tags/base:refs/anterior/base")
+    except sp.CalledProcessError:
+        note(f"No se pudo leer la ejecución anterior {previous.name}")
+        return {}
+    commits = git(root, "rev-list", "--reverse", "refs/anterior/base..refs/anterior/head").decode().split()
+    for commit in commits:
+        picked = sp.run(["git", "-c", "core.hooksPath=/dev/null", "cherry-pick", "--allow-empty",
+                         "--keep-redundant-commits", commit], cwd=root, capture_output=True)
+        if picked.returncode:
+            sp.run(["git", "cherry-pick", "--abort"], cwd=root, capture_output=True)
+            note(f"Arrastre detenido en {commit[:7]} por conflicto con el proyecto. Revisa {previous}")
+            return {}
+    if commits:
+        note(f"Arrastradas {len(commits)} tareas validadas de {previous.name}")
+    carried = {}
+    # Diseño anterior con una sola copia y diseño por carriles.
+    places = [(previous/"pendiente", old)] + [
+        (lane/"pendiente", lane/"repo") for lane in sorted((previous/"carriles").glob("*"))]
+    for pending, repo in places:
+        if not pending.exists() or not (repo/".git").exists():
+            continue
+        key = pending.read_text().strip()
+        patch = lane_patch(repo)
+        if patch:
+            logs = sorted(previous.glob(f"{key}-*.jsonl"), key=lambda p: p.stat().st_mtime)
+            carried[key] = (patch, logs[-1] if logs else None)
+    return carried
+
+
+def set_aside(root, folder, key, note):
+    """Guarda el intento fallido aparte y deja la copia limpia para seguir con otra fila."""
+    patch = lane_patch(root)
+    if patch:
+        (folder/"fallidas").mkdir(exist_ok=True)
+        (folder/"fallidas"/f"{key}.patch").write_bytes(patch)
+    git(root, "checkout", "-q", "--", ".")
+    git(root, "clean", "-qfd")
+    note(f"{key} apartada tras tres intentos. Intento guardado en fallidas/{key}.patch")

@@ -11,11 +11,11 @@ import time
 
 from codexnight import aislamiento
 from codexnight import proyecto as pr
-from codexnight.aislamiento import equipment_lock, prepare_resources, run, snapshot
+from codexnight.aislamiento import equipment_lock, lane_patch, prepare_resources, run, snapshot
 from codexnight.flujos import (NIVELES, PRIORIDADES, TIPOS, FlujoInvalido, cargar, dir_flujo, estado, guardar,
                                hecho, lista, nombres, nuevo, programar, unidad)
 from codexnight.informe import notify
-from codexnight.integracion import Supervisor, lane_patch
+from codexnight.integracion import Supervisor
 from codexnight.proveedores import build_graph, dispatch, last_message
 
 ORDENES = ["nuevo", "lista", "correr", "programar", "hecho"]

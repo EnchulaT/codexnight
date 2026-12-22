@@ -9,7 +9,7 @@ description = "Supervisor nocturno de agentes de código (Codex CLI y Claude Cod
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-dependencies = []
+dependencies = ["textual>=8"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
