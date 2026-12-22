@@ -41,6 +41,7 @@ class Proyecto:
     secciones: tuple = ("Interfaces", "Contratos")
     criterio: re.Pattern | None = None
     revisor: dict | None = None
+    selectivas: list | None = None
 
 
 def buscar_raiz(desde: Path) -> Path:
@@ -117,6 +118,7 @@ def cargar_proyecto(raiz: Path) -> Proyecto:
         secciones=tuple(contexto.get("secciones", ("Interfaces", "Contratos"))),
         criterio=criterio,
         revisor=revisor,
+        selectivas=list(pruebas["selectivas"]) if pruebas.get("selectivas") else None,
     )
 
 

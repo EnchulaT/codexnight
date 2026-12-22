@@ -13,6 +13,7 @@ from codexnight.aislamiento import apply_patch, carry_over, common_dir, extras, 
 from codexnight.cola import candidates, firma, parse_rows, record, rows, validate
 from codexnight.previo import comprobar, criterio_de
 from codexnight.revisor import revisar
+from codexnight.selectivas import cambiados, comprobada, para, suite_final
 from codexnight.proveedores import CODEX_LEVELS, GRAPH, HAIKU, OPUS, SONNET, build_graph, dispatch, nivel_de_partida, parse_log, prompt, quota
 from codexnight.proyecto import ENV, LEVEL_NAMES, effective_level, level
 
@@ -58,37 +59,6 @@ def setup_integration(root):
     git(root, "config", "merge.tareas.name", f"Registro {pr.P.prefijo} fila por fila")
     git(root, "config", "merge.tareas.driver",
         " ".join(pr.LANZADOR) + f" --merge-rows %O %A %B {pr.P.prefijo}")
-
-
-def pausar(activa):
-    """Con la pausa puesta, los carriles terminan lo que tienen y no toman filas nuevas."""
-    marca = pr.STATE/"pausa"
-    if activa:
-        pr.STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
-        marca.touch()
-    else:
-        marca.unlink(missing_ok=True)
-
-
-def detener():
-    sp.run(["systemctl", "--user", "stop", pr.UNIT+"-relevo"], stderr=sp.DEVNULL)
-    sp.run(["systemctl", "--user", "stop", pr.UNIT], check=True)
-    return "Servicio detenido. El avance se conserva: codexnight resume"
-
-
-def aplicar():
-    """Aplica al proyecto el parche validado de la última ejecución, sin preparar ni confirmar."""
-    current = pr.STATE/"ultima"
-    if not current.exists():
-        raise RuntimeError("Todavía no hay ninguna ejecución")
-    patch = current.resolve(strict=True)/"cambios.patch"
-    if not patch.is_file():
-        raise RuntimeError("Sin parche validado")
-    checked = sp.run(["git", "apply", "--check", str(patch)], cwd=pr.P.raiz, capture_output=True, text=True)
-    if checked.returncode:
-        raise RuntimeError("El parche no aplica limpio: " + checked.stderr.strip()[:300])
-    git(pr.P.raiz, "apply", str(patch))
-    return "Parche aplicado sin preparar ni confirmar cambios en el proyecto"
 
 
 class Lane:
@@ -243,9 +213,11 @@ class Lane:
                 tmp.write_text(json.dumps(identity))
                 tmp.replace(self.checkpoint)
                 validated_work = True
-                self.note(f"{key} comprobando pytest")
+                elegidas = para(self.root, cambiados(self.root))
+                self.note(f"{key} comprobando pytest · " + ("suite entera" if elegidas is None else
+                                                             f"{len(elegidas)} archivos de prueba afectados"))
                 self.phase(fase="pytest", modelo="")
-                error = run_suite(self.root, prefix, sup.deadline, self.note)
+                error = run_suite(self.root, prefix, sup.deadline, self.note, elegidas)
             if not error:
                 break
             self.note(f"{key} sin validar · {error[:160]}")
@@ -390,8 +362,8 @@ class Supervisor:
             elif head != base:
                 # La copia principal cambió: comprobar la combinación completa.
                 self.note(f"{key} comprobando pytest sobre lo integrado", lane.name)
-                problem = run_suite(self.root, self.folder/f"{key}-{time.time_ns()}-integracion",
-                                    self.deadline, lambda m: self.note(m, lane.name))
+                problem = run_suite(self.root, self.folder/f"{key}-{time.time_ns()}-integracion", self.deadline,
+                                    lambda m: self.note(m, lane.name), para(self.root, cambiados(self.root, "HEAD^")))
                 if problem:
                     git(self.root, "reset", "-q", "--hard", head)
             if not problem:
@@ -491,4 +463,6 @@ class Supervisor:
             time.sleep(1)
         for thread in threads:
             thread.join()
+        if (self.folder/"cambios.patch").exists() and not comprobada(self.folder):
+            suite_final(self.folder, time.monotonic()+1800, self.note)  # cierre del lote con pruebas selectivas
         return self.reason or "Sin más filas elegibles en esta ejecución. Revisa bloqueos y pendientes."

@@ -42,6 +42,8 @@ from pathlib import Path
 if "--version" in sys.argv:
     sys.exit()
 if "sandbox" in sys.argv:
+    with open("SUITELOG", "a") as f:  # qué orden de pruebas recibió
+        f.write(" ".join(sys.argv[sys.argv.index("sandbox")+1:]) + "\\n")
     flag = Path("RETRYFLAG")
     if not flag.exists():
         flag.touch()
@@ -82,7 +84,8 @@ with Path("docs/orion/PROGRESO.md").open("a") as f:
     print(key, file=f)
 if key == "O3-A02":
     Path("new.py").write_text("passed=True")
-    Path("binding.lua").write_text("return true")
+    if not Path("tests/test_new.py").exists():  # con pruebas selectivas, solo Python
+        Path("binding.lua").write_text("return true")
 if claude:
     print('{"type":"result","subtype":"success","is_error":false,"usage":{"input_tokens":20,"output_tokens":5}}')
 else:
@@ -97,7 +100,7 @@ proyecto.BASE_ESTADO = Path({estado!r})
 proyecto.LANZADOR = [sys.executable, {shim!r}]
 proveedores.CODEX = proveedores.EXEC[0] = {fake!r}
 proveedores.GRAPH = integracion.GRAPH = None
-aislamiento.test_command = lambda root, order, apart=False: [{fake!r}, "sandbox"]
+aislamiento.test_command = lambda root, order, apart=False: [{fake!r}, "sandbox", *order]
 # Claude simulado: mismo agente falso, sin bubblewrap ni suscripción.
 proveedores.claude_command = lambda root, cache, model, task, effort="medium": [{fake!r}, "claude-fake", "--model", model, task]
 proveedores.check_subscription = lambda: None
@@ -113,7 +116,8 @@ def simulado(tmp_path):
     src.mkdir()
     escribir_toml(src)
     fake = tmp_path/"fake"
-    fake.write_text(FAKE.replace("RETRYFLAG", f"{tmp_path}/retry").replace("PROMPTLOG", f"{tmp_path}/prompts.log"))
+    fake.write_text(FAKE.replace("RETRYFLAG", f"{tmp_path}/retry").replace("PROMPTLOG", f"{tmp_path}/prompts.log")
+                    .replace("SUITELOG", f"{tmp_path}/suites.log"))
     fake.chmod(0o700)
     shim = tmp_path/"lanzador.py"
     shim.write_text(SHIM.format(estado=str(tmp_path/"state"), shim=str(shim), fake=str(fake)))

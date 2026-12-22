@@ -194,6 +194,7 @@ margen = { "T-B03" = 1 }                 # extra hours for setup and analysis (d
 suite = [".venv/bin/python", "-m", "pytest", "-q"]   # required; runs in bwrap without network
 aparte = [[".venv/bin/python", "-m", "pytest", "tests/test_system.py", "-q"]]  # also see /proc/1
 entorno = { ALSA_CONFIG_PATH = "/dev/null" }          # environment for the tests only
+selectivas = [".venv/bin/python", "-m", "pytest", "-q", "$pruebas"]  # optional: only the affected tests per row
 
 [agentes]
 entorno = { OMP_NUM_THREADS = "1" }      # environment for agents and tests
@@ -291,6 +292,7 @@ comando = ["codexnight", "status"]
 * **Escalation.** Each failed attempt moves the row up one level. After three attempts the row is set aside: its work is saved in `fallidas/<ID>.patch` and the run continues. Three set-aside rows in a row stop the run, because that usually means the environment is broken.
 * **Retries with a diagnosis.** A retry does not resend the whole context. It gets the failure output, the row's guide line and the diff the previous attempt left in the copy (cut at 20,000 characters), and it is told not to explore the project again.
 * **Local reviewer.** With `[revisor]` configured, a local model with an OpenAI-compatible API (llama-server, Ollama, vLLM…) checks the diff against the row's criterion before the test suite runs. A "does not meet it" answer sends the row to a retry with the reviewer's reason, at most once per row. If the reviewer is not configured, does not respond or gives no clear answer, the step is skipped. Workflow `revisar` steps also use it instead of an agent. It costs no provider quota.
+* **Selective tests.** With `[pruebas] selectivas`, each row runs only the test files its diff affects: changed test files, files named `test_<module>.py`, and tests that import a changed module. Documentation alone runs nothing. Shared configuration (`conftest.py`, `pyproject.toml`, requirements…), other languages and modules without recognizable tests run the whole suite. The whole suite then runs once on the integrated copy when the run ends, and `codexnight apply` refuses a patch whose integrated state has not passed it (it runs the suite first if needed). Without `selectivas`, every row runs the whole suite, as before.
 * **Lanes.** The `codex` lane prefers Codex and the `claude` lane prefers Claude. When one provider reports a quota limit, that lane moves to the other provider and keeps the partial work. Test failures and network errors never trigger the switch.
 * **Estimates.** Once a level has three or more finished rows, its estimate becomes the median from `historial.jsonl`.
 * **Merging.** Validated rows are cherry-picked into an integration copy. The registry is merged row by row with a custom driver, and the evidence file is merged by union.

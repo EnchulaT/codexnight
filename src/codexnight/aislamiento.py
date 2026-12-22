@@ -134,15 +134,24 @@ def heavy_work(note=None):
         yield
 
 
-def run_suite(root, prefix, deadline, note):
+def run_suite(root, prefix, deadline, note, pruebas=None):
+    """pruebas None: la suite entera (más «aparte»). Una lista: solo esas, con [pruebas] selectivas."""
+    if pruebas is not None and not pruebas:
+        note("Sin ninguna prueba afectada por el cambio: la suite entera correrá al cerrar el lote")
+        return ""
     with heavy_work(note):
-        return run_suite_unlocked(root, prefix, deadline, note)
+        return run_suite_unlocked(root, prefix, deadline, note, pruebas)
 
 
-def run_suite_unlocked(root, prefix, deadline, note):
+def run_suite_unlocked(root, prefix, deadline, note, pruebas=None):
     limit = min(deadline, time.monotonic()+1800)
-    orders = [(order, True, ".recursos" if not i else f".recursos{i}") for i, order in enumerate(pr.P.aparte)]
-    for order, apart, suffix in orders + [(pr.P.suite, False, ".tests")]:
+    if pruebas:
+        from codexnight.selectivas import orden
+        orders = [(orden(pruebas), False, ".selectivas")]
+    else:
+        orders = [(order, True, ".recursos" if not i else f".recursos{i}") for i, order in enumerate(pr.P.aparte)]
+        orders.append((pr.P.suite, False, ".tests"))
+    for order, apart, suffix in orders:
         for retry in range(3):
             tests = prefix.with_suffix(suffix if not retry else f".retry{retry}{suffix}")
             rc = run(test_command(root, order, apart), root, tests, limit)

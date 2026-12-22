@@ -100,7 +100,7 @@ def test_revisor_remoto_exige_permiso(p30):
         revisor.validar({"url": "https://api.example.com/v1"})
     revisor.validar({"url": "https://api.example.com/v1", "remoto": True})
     revisor.validar({"url": "http://localhost:8080/v1"})
-    revisor.validar({"url": "http://192.168.1.20:8080/v1"})
+    revisor.validar({"url": "http://192.168.1.20:8080/v1"})  # privacidad:ok (dirección de ejemplo)
 
 
 def test_reintento_lleva_fallo_y_diff(p30):

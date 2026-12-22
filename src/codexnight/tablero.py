@@ -10,8 +10,9 @@ from textual.widgets import Footer, Header, Static
 from codexnight import flujos
 from codexnight import proyecto as pr
 from codexnight.cola import hours_text
+from codexnight.control import aplicar, detener, pausar
 from codexnight.informe import datos_tablero
-from codexnight.integracion import aplicar, detener, pausar
+from codexnight.selectivas import comprobada
 
 NOMBRE_CARRIL = {"codex": "Agente 1", "claude": "Agente 2"}
 
@@ -192,6 +193,9 @@ class Tablero(App):
         if self.datos.get("activo"):
             self.confirmar = ""
             self.avisar("Detén el servicio antes de aplicar el parche.")
+        elif (pr.STATE/"ultima").exists() and not comprobada((pr.STATE/"ultima").resolve()):
+            self.confirmar = ""
+            self.avisar("Falta la suite completa sobre lo integrado: usa codexnight apply en la terminal.")
         elif self.doble("a", "¿Aplicar el parche validado a tu proyecto (sin commit)?"):
             try:
                 self.avisar(aplicar())

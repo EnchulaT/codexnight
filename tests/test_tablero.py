@@ -9,7 +9,7 @@ import time
 import pytest
 
 from ayuda import escribir_toml, usar
-from codexnight import cli, informe, integracion
+from codexnight import cli, control, informe, integracion
 from codexnight import proyecto as pr
 from codexnight.proyecto import cargar_proyecto
 
@@ -87,13 +87,13 @@ def test_pausa_detiene_la_cola(estado, tmp_path, monkeypatch):
         def phase(self, **campos):
             self.state.update(campos)
     lane = Dummy()
-    integracion.pausar(True)
+    control.pausar(True)
     elegida = []
     hilo = threading.Thread(target=lambda: elegida.append(sup.acquire(lane)))
     hilo.start()
     time.sleep(.2)
     assert elegida == [] and lane.state["fase"] == "en pausa"
-    integracion.pausar(False)
+    control.pausar(False)
     hilo.join(2)
     assert elegida == ["O3-B04"]
 

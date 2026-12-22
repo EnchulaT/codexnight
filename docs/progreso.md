@@ -67,3 +67,13 @@ Enrutado por historial, revisor local y reintentos con diagnóstico.
 - Decidido: el revisor no se consulta más en una fila después de rechazarla una vez. Un modelo local débil podría rechazar trabajo bueno, y cada rechazo cuesta un intento caro. Los resúmenes de registros y la clasificación de fallos con el revisor (punto 7 del plan de ahorro) no entran en esta fila.
 
 Pruebas en `tests/test_enrutado.py`: enrutado con historial simulado (elige el barato, escala, exige muestra y tasa, ignora otros tipos y rechazos), revisor contra un servidor HTTP falso (cumple, no cumple, ambiguo, caído, remoto sin permiso), prompt de reintento, paso `revisar` local, y una prueba de punta a punta con el servicio simulado en la que el revisor rechaza, el intento 2 recibe el prompt de reintento y el historial guarda `niveles = [2, 3]`. 66 pruebas pasan.
+
+## CN-B06
+Pruebas selectivas (`selectivas.py`, `[pruebas] selectivas` con `$pruebas`).
+- `elegir`: a partir de los archivos cambiados en la copia (diff con HEAD y archivos nuevos), elige las pruebas cambiadas, `test_<módulo>.py`, `<módulo>_test.py` y las pruebas que importan el módulo (`import`, `from x import`, `from paquete import módulo`). Ignora la documentación y las filas del registro y la evidencia. Pide la suite entera (None) con configuración común, archivos que no son Python o un módulo sin pruebas reconocibles.
+- La sesión corre la lista elegida, sin las órdenes «aparte»; si la lista está vacía no corre nada. Al integrar sobre una copia principal que cambió, corre las pruebas de los archivos del commit de la fila.
+- Cierre del lote: al terminar la ejecución, si hay parche y no consta una suite completa sobre ese HEAD, la suite entera corre sobre lo integrado y deja `suite.json` (head, ok, error). `apply` exige esa constancia para el HEAD actual; si falta, corre la suite antes y se niega si falla. El tablero no la corre (podría tardar media hora): remite a `codexnight apply`.
+- `pausar`, `detener` y `aplicar` pasan de `integracion.py` a `control.py`.
+- Decidido: no se consulta `tests_for` del grafo desde Python; la selección es estática por nombres e importaciones. Ante la duda, la suite entera.
+
+Pruebas en `tests/test_selectivas.py`: selección (módulo, importación de paquete, `__init__`, pruebas cambiadas, solo documentación, cinco casos de suite entera), orden con y sin `$pruebas`, archivos cambiados, `run_suite` selectiva, suite final y `apply` (no repite con el mismo HEAD, repite con uno nuevo, se niega si falla), y una prueba de punta a punta con el servicio simulado: la sesión corre solo `tests/test_new.py`, el cierre la suite entera y `apply` no la repite. 73 pruebas pasan.

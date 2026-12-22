@@ -11,7 +11,8 @@ from codexnight import pasos
 from codexnight import proyecto as pr
 from codexnight.cola import classify
 from codexnight.informe import notify, overview, registro_vigente, show_mine, show_plan, show_status
-from codexnight.integracion import Supervisor, aplicar, detener, merge_rows
+from codexnight.control import aplicar, detener
+from codexnight.integracion import Supervisor, merge_rows
 from codexnight.proveedores import EXEC
 from codexnight.proyecto import buscar_raiz, cargar_proyecto, configurar, marcar_ultima, nueva_ejecucion, SinProyecto
 
