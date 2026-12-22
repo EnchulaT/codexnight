@@ -26,8 +26,8 @@ EXEC = [CODEX, "exec", "-c", 'approval_policy="never"',
         "--sandbox", "workspace-write", "--no-subagents", "--ephemeral", "--json"]
 
 
-def codex_choice(key, attempt):
-    return CODEX_LEVELS[effective_level(key, attempt)]
+def codex_choice(key, attempt, nivel=None):
+    return CODEX_LEVELS[effective_level(key, attempt, nivel)]
 
 
 def graph_server(root):
@@ -48,12 +48,12 @@ SONNET = "claude-sonnet-5-5"
 OPUS = "claude-opus-5-5"
 
 
-def claude_model(key, attempt):
-    return (HAIKU, SONNET, OPUS)[effective_level(key, attempt)-1]
+def claude_model(key, attempt, nivel=None):
+    return (HAIKU, SONNET, OPUS)[effective_level(key, attempt, nivel)-1]
 
 
-def claude_effort(key, attempt):
-    return "high" if effective_level(key, attempt) == 3 else "medium"
+def claude_effort(key, attempt, nivel=None):
+    return "high" if effective_level(key, attempt, nivel) == 3 else "medium"
 
 
 def claude_command(root, cache, model, task, effort="medium"):
@@ -143,8 +143,9 @@ def quota(log):
 
 
 def dispatch(root, cache, folder, key, attempt, task, deadline, cooldown, note, budget=0,
-             prefer="codex", phase=lambda **_: None):
-    """Devuelve (resultado, tokens). Resultado: "ok", "fallo" (de esta tarea) o "plazo" (de la ejecución)."""
+             prefer="codex", phase=lambda **_: None, nivel=None):
+    """Devuelve (resultado, tokens). Resultado: "ok", "fallo" (de esta tarea) o "plazo" (de la ejecución).
+    nivel fija el nivel de partida cuando key no es una fila del registro (pasos de un flujo)."""
     other = "claude" if prefer == "codex" else "codex"
     used = 0
     remaining = timeout_seconds(key)
@@ -158,11 +159,11 @@ def dispatch(root, cache, folder, key, attempt, task, deadline, cooldown, note, 
             continue
         provider = prefer if cooldown[prefer] <= now else other
         if provider == "codex":
-            model, effort = codex_choice(key, attempt)
+            model, effort = codex_choice(key, attempt, nivel)
         else:
-            model, effort = claude_model(key, attempt), claude_effort(key, attempt)
+            model, effort = claude_model(key, attempt, nivel), claude_effort(key, attempt, nivel)
         log = folder/f"{key}-{time.time_ns()}-{provider}.jsonl"
-        note(f"{key} intento {attempt} · {LEVEL_NAMES[level(key)]} · {model} {effort} · "
+        note(f"{key} intento {attempt} · {LEVEL_NAMES[nivel or level(key)]} · {model} {effort} · "
              f"máximo {timeout_seconds(key)//3600} h · {log.name}")
         phase(fase="sesión", modelo=f"{model} {effort}", intento=attempt)
         if provider == "claude":
@@ -191,6 +192,24 @@ def dispatch(root, cache, folder, key, attempt, task, deadline, cooldown, note, 
         return "fallo", used
     note("Presupuesto o plazo de la ejecución agotado. Se conserva el avance")
     return "plazo", used
+
+
+def last_message(log):
+    """Último mensaje de texto del agente en un registro de Codex o de Claude."""
+    text = ""
+    for line in log.read_bytes().splitlines():
+        try:
+            event = json.loads(line)
+        except (ValueError, UnicodeError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        item = event.get("item") or {}
+        if event.get("type") == "item.completed" and item.get("type") == "agent_message":
+            text = item.get("text", "")
+        elif event.get("type") == "result" and isinstance(event.get("result"), str):
+            text = event["result"]
+    return text
 
 
 def graph_calls(log):

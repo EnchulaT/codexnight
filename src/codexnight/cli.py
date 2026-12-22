@@ -7,13 +7,14 @@ from pathlib import Path
 import subprocess as sp
 import sys
 
+from codexnight import pasos
 from codexnight import proyecto as pr
 from codexnight.aislamiento import git
 from codexnight.cola import classify
 from codexnight.informe import notify, overview, registro_vigente, show_mine, show_plan, show_status
 from codexnight.integracion import Supervisor, merge_rows
 from codexnight.proveedores import EXEC
-from codexnight.proyecto import buscar_raiz, cargar_proyecto, configurar, SinProyecto
+from codexnight.proyecto import buscar_raiz, cargar_proyecto, configurar, marcar_ultima, nueva_ejecucion, SinProyecto
 
 
 def worker(folder, args):
@@ -22,17 +23,14 @@ def worker(folder, args):
         reason = Supervisor(folder, args).run()
         if not args.continuo or reason != "plazo":
             return reason
-        new = pr.STATE/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        new.mkdir(mode=0o700)
+        new, _ = nueva_ejecucion()
         with (folder/"informe.txt").open("a") as out:
             print(datetime.now().strftime("%F %T"), f"Ciclo terminado. Continúa en {new.name}", file=out)
-        link = new/"enlace"
-        link.symlink_to(new)
-        link.replace(pr.STATE/"ultima")
+        marcar_ultima(new)
         args.previous, folder = folder, new
 
 
-ACTIONS = ["start", "status", "stop", "plan", "yo", "log", "resume", "apply", "init", "preview", "help"]
+ACTIONS = ["start", "status", "stop", "plan", "yo", "log", "resume", "apply", "init", "flujo", "preview", "help"]
 TOML_INICIAL = """\
 [plan]
 nombre = {nombre}  # aparece en el prompt de los agentes
@@ -83,8 +81,11 @@ def main():
   stop    detiene el servicio
   resume  continúa la última copia con presupuestos nuevos
   apply   aplica al proyecto lo validado (sin commit)
-  init    crea un codexnight.toml de partida en la carpeta actual""")
+  init    crea un codexnight.toml de partida en la carpeta actual
+  flujo   flujos/*.toml: flujo lista | nuevo <n> | correr <n> [--aqui] | programar <n> [--quitar]
+          | hecho <n> (marca hecho el paso tuyo que espera)""")
     parser.add_argument("action", nargs="?", default="start", metavar="acción")
+    parser.add_argument("extra", nargs="*", metavar="argumentos", help=argparse.SUPPRESS)
     parser.add_argument("--hours", type=float)
     parser.add_argument("--until", metavar="HH:MM")
     parser.add_argument("--tasks", type=int, default=30)
@@ -95,6 +96,9 @@ def main():
     parser.add_argument("--solo-claude", action="store_true",
                         help="un solo carril con Claude; no usa Codex (para cuando no hay sesión de Codex)")
     parser.add_argument("--una-vez", action="store_true", help="un solo ciclo, sin encadenar")
+    parser.add_argument("--aqui", action="store_true", help="flujo correr: en esta terminal, sin systemd")
+    parser.add_argument("--quitar", action="store_true", help="flujo programar: quita el temporizador")
+    parser.add_argument("--de-nuevo", action="store_true", help="flujo correr: desde el primer paso")
     parser.add_argument("--continuo", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--previous", type=Path, help=argparse.SUPPRESS)
@@ -139,6 +143,8 @@ def main():
         except Exception:
             notify("Terminó la ejecución. Consulta codexnight status")
         return
+    if args.action == "flujo":
+        sys.exit(pasos.orden(args.extra, args))
     current = pr.STATE/"ultima"
     latest = registro_vigente(current)
     if args.action in ("plan", "preview"):
@@ -188,17 +194,14 @@ def main():
         args.hours = 9
     if not 0 < args.hours <= 24 or args.tasks < 1 or args.tokens < 0:
         parser.error("Usa hasta 24 horas, tareas positivas y tokens no negativos")
-    pr.STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     previous = []
     if args.action == "resume":
         if not current.exists():
             parser.error("Todavía no hay ninguna ejecución")
         folder = current.resolve(strict=True)
     else:
-        folder = pr.STATE/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        folder.mkdir(mode=0o700)
-        if current.exists() and not args.limpio:
-            previous = ["--previous", str(current.resolve())]
+        folder, last = nueva_ejecucion(args.limpio)
+        previous = ["--previous", str(last)] if last else []
     if not args.solo_claude:
         sp.run(EXEC+["--version"], check=True)
     sp.run(["systemd-run", "--user", "--collect", "--unit="+pr.UNIT, "--working-directory="+str(pr.P.raiz),
@@ -207,9 +210,7 @@ def main():
             "--tasks", str(args.tasks), "--tokens", str(args.tokens), "--carriles", str(args.carriles),
             *(["--continuo"] if args.continuo else []), *(["--solo-claude"] if args.solo_claude else []),
             *previous], check=True)
-    link = folder/"enlace"
-    link.symlink_to(folder)
-    link.replace(current)
+    marcar_ultima(folder)
     mode = "continua hasta que solo quede lo tuyo" if args.continuo else f"de {args.hours:.1f} h"
     print(f"Ejecución {mode} con {args.carriles} carriles en segundo plano", folder, "\nConsulta codexnight status")
 

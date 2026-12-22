@@ -26,3 +26,13 @@ Orión usa la herramienta con su `codexnight.toml`: `plan` y `status` salieron i
 
 ## CN-B01
 `cli.py` (1.621 líneas) partido con `ast` en `proyecto` (152), `cola` (142), `aislamiento` (161), `proveedores` (300), `integracion` (486), `informe` (320) y `cli` (218). El estado que `configurar()` reasigna (`P`, `STATE`, `HISTORY`, `UNIT`, `BASE_ESTADO`, `LANZADOR`) vive en `proyecto` y los demás lo leen como `pr.X`. Las pruebas importan los módulos y cambian lo que necesitan con `monkeypatch`, y un fixture restaura el estado global en cada prueba. La prueba de systemd usa un lanzador que pone los agentes simulados y llama a `cli.main()`. Sin cambios de comportamiento: `plan`, `yo` y `status` dan la misma salida que la versión de un archivo en un proyecto de ejemplo. 32 pruebas pasan, en cualquier orden.
+
+## CN-B02
+Flujos en `flujos/*.toml` (carpeta configurable con `[flujos] carpeta`). `flujos.py` lee y valida el esquema, crea flujos, los lista e instala los temporizadores. `pasos.py` ejecuta los siete tipos de paso, `correr` y la orden `codexnight flujo nuevo|lista|correr|programar|hecho`.
+- Disparadores: `cuando` instala un temporizador diario de systemd de usuario con `programar`; `despues_de` encadena el flujo al terminar el anterior.
+- Presupuesto de horas y tokens por flujo. El tiempo que el flujo pasa esperando a la usuaria no cuenta.
+- Si un paso falla, el flujo se detiene, y la siguiente pasada sigue desde ese paso.
+- El paso `yo` espera a `codexnight flujo hecho`; la versión interactiva queda para CN-B08.
+- El supervisor toma un candado por proyecto, así que un paso `filas` y `codexnight start` no trabajan a la vez.
+
+Pruebas en `tests/test_flujos.py`: diez errores de esquema, alta y lista, unidades de systemd, un comando que falla, la espera con presupuesto, y un flujo con los siete tipos de paso más uno encadenado en el proyecto simulado. 47 pruebas pasan.

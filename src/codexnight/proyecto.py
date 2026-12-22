@@ -1,5 +1,6 @@
 """Lo propio de cada proyecto, leído de su codexnight.toml."""
 from dataclasses import dataclass, field
+from datetime import datetime
 import hashlib
 import os
 from pathlib import Path
@@ -36,6 +37,7 @@ class Proyecto:
     entorno_agentes: dict[str, str] = field(default_factory=dict)
     venv: str | None = None
     enlaces: list[str] = field(default_factory=list)
+    flujos: Path = Path("flujos")
 
 
 def buscar_raiz(desde: Path) -> Path:
@@ -96,6 +98,7 @@ def cargar_proyecto(raiz: Path) -> Proyecto:
         entorno_agentes={k: str(v) for k, v in agentes.get("entorno", {}).items()},
         venv=copias.get("venv"),
         enlaces=list(copias.get("enlaces", [])),
+        flujos=Path(datos.get("flujos", {}).get("carpeta", "flujos")),
     )
 
 
@@ -141,9 +144,25 @@ def measures(key, status=""):
     return key in P.mide or key in P.horas or "pendiente de medición" in status
 
 
-def effective_level(key, attempt):
-    # Cada intento fallido sube un nivel de modelo y esfuerzo.
-    return min(3, level(key) + attempt - 1)
+def effective_level(key, attempt, nivel=None):
+    # Cada intento fallido sube un nivel de modelo y esfuerzo. nivel fija el de partida (pasos de un flujo).
+    return min(3, (nivel or level(key)) + attempt - 1)
+
+
+def nueva_ejecucion(limpia=False):
+    """Carpeta para una ejecución nueva y la anterior de la que arrastrar el trabajo (o None)."""
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    current = STATE/"ultima"
+    folder = STATE/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    folder.mkdir(mode=0o700)
+    return folder, (current.resolve() if current.exists() and not limpia else None)
+
+
+def marcar_ultima(folder):
+    """Apunta «ultima» a esta ejecución: status, log, apply y la siguiente ejecución la usan."""
+    link = folder/"enlace"
+    link.symlink_to(folder)
+    link.replace(STATE/"ultima")
 
 
 def timeout_seconds(key):

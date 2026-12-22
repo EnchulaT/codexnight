@@ -45,6 +45,7 @@
         <li><a href="#the-plan-format">The plan format</a></li>
         <li><a href="#codexnighttoml-reference">codexnight.toml reference</a></li>
         <li><a href="#commands">Commands</a></li>
+        <li><a href="#workflows">Workflows</a></li>
         <li><a href="#levels-and-provider-relay">Levels and provider relay</a></li>
         <li><a href="#safety">Safety</a></li>
         <li><a href="#limitations">Limitations</a></li>
@@ -211,6 +212,7 @@ enlaces = ["models", "data/*.wav"]       # large local resources, symlinked (glo
 | `codexnight resume` | Continue the last copy with new limits. |
 | `codexnight apply` | Apply the accumulated validated patch to your project, without staging or committing. |
 | `codexnight init` | Write a starting `codexnight.toml`. Never overwrites an existing one. |
+| `codexnight flujo …` | Workflows: `lista`, `nuevo <name>`, `correr <name>`, `programar <name>`, `hecho <name>` (see [Workflows](#workflows)). |
 
 Options for `start` and `resume`:
 
@@ -223,6 +225,40 @@ Options for `start` and `resume`:
 * `--limpio`: do not carry over work from the last run.
 
 Commands accept prefixes, so `codexnight st` runs `status`.
+
+### Workflows
+
+A workflow is a file in `flujos/` (change the folder with `[flujos] carpeta` in `codexnight.toml`) that chains steps for the agents and for you. Steps run in order. If one fails, the workflow stops, and the next run picks up from that step.
+
+```toml
+nombre = "noche"
+cuando = "23:30"                               # every day at 23:30, or: despues_de = "other-workflow"
+presupuesto = { tokens = 400000, horas = 7 }   # budget for the whole workflow; tokens = 0 means no cap
+prioridad = "ahorro"                           # ahorro (1 lane) | equilibrio | rapidez (2 lanes)
+
+[[paso]]
+tipo = "filas"     # work through eligible registry rows with the supervisor
+maximo = 8
+
+[[paso]]
+tipo = "yo"        # a step for you: the workflow waits until you run `codexnight flujo hecho noche`
+titulo = "Review last night's report"
+comando = ["codexnight", "status"]
+```
+
+| Step (`tipo`) | What it does | Keys |
+|---|---|---|
+| `filas` | Runs the supervisor on the eligible rows, as `codexnight start` does. | `maximo`, `solo_claude` |
+| `agente` | One agent session in a fresh copy. It leaves a patch for you to apply and never touches your tree. | `prompt` or `plantilla` (a file), `nivel`, `criterio`, `intentos` |
+| `comando` | Runs a command in the project root, without a shell. | `comando`, `minutos` |
+| `medir` | Like `comando`, but with exclusive use of the machine, so no other heavy work runs meanwhile. | `comando`, `minutos` |
+| `revisar` | A cheap review of the last validated patch (or of `parche`) by an easy-level agent. | `parche`, `nivel` |
+| `yo` | Shows you what to do and waits for `codexnight flujo hecho <name>`. | `titulo`, `instrucciones`, `comando` |
+| `esperar` | Waits until a time, for some seconds, for a file to appear, or for another workflow to finish. | `hasta`, `segundos`, `archivo`, `flujo`, `maximo_minutos` |
+
+* **Create and run:** `codexnight flujo nuevo noche` writes a commented template. `codexnight flujo correr noche` runs it in the background, and `--aqui` runs it in the current terminal.
+* **Schedule:** `codexnight flujo programar noche` installs a systemd user timer for the `cuando` time, and `--quitar` removes it. A workflow with `despues_de` runs automatically when the workflow it names finishes.
+* **Check:** `codexnight flujo lista` shows each workflow's trigger and its last result. The logs, patches and reviews of each step are in `~/.local/state/codexnight/<project>/flujos/<name>/`.
 
 ### Levels and provider relay
 
@@ -257,7 +293,7 @@ Commands accept prefixes, so `codexnight st` runs `status`.
 ## Roadmap
 
 - [x] 0.1: extract from its original project and read any project from `codexnight.toml`
-- [ ] 0.2: programmable workflows (`flujos/*.toml`) for agent and human steps
+- [x] 0.2: programmable workflows (`flujos/*.toml`) for agent and human steps
 - [ ] 0.2: Textual terminal dashboard
 - [ ] 0.2: lower token spend: pre-checks without a model, minimal context, history-based routing, a cheap local reviewer, selective tests, cost accounting
 

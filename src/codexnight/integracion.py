@@ -1,5 +1,6 @@
 """Carriles, supervisor e integración de las filas validadas en la copia principal."""
 from datetime import datetime
+import fcntl
 import json
 import re
 import shutil
@@ -437,6 +438,15 @@ class Supervisor:
             self.cv.notify_all()
 
     def run(self):
+        """Una sola ejecución a la vez por proyecto (servicio, flujo o reanudación)."""
+        with open(pr.STATE/".supervisor.lock", "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError("Ya hay otra ejecución de codexnight en marcha en este proyecto") from None
+            return self.run_locked()
+
+    def run_locked(self):
         args = self.args
         self.note("Codex " + " / ".join(f"{m} {e}" for m, e in CODEX_LEVELS.values()) +
                   f" · respaldo {HAIKU} / {SONNET} / {OPUS} · {args.carriles} carriles · "

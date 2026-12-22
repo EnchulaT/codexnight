@@ -4,54 +4,16 @@ import fcntl
 import json
 from pathlib import Path
 import subprocess as sp
-import sys
 import threading
 import time
 
 import pytest
 
-from ayuda import escribir_toml, usar
+from ayuda import escribir_toml, simulado, usar
 from codexnight import aislamiento, cola, integracion, proveedores
 from codexnight import proyecto as pr
 from codexnight.proyecto import cargar_proyecto
 
-FAKE = '''#!/usr/bin/env python3
-import sys
-from pathlib import Path
-if "--version" in sys.argv:
-    sys.exit()
-if "sandbox" in sys.argv:
-    flag = Path("RETRYFLAG")
-    if not flag.exists():
-        flag.touch()
-        sys.exit(1)
-    print("1 passed")
-    sys.exit()
-claude = "claude-fake" in sys.argv
-if not claude:
-    assert "sandbox_workspace_write.network_access=true" in sys.argv
-    assert "gpt-6.2-sol" in sys.argv and 'model_reasoning_effort="high"' in sys.argv
-    assert Path(".artefactos").resolve() == Path(sys.argv[sys.argv.index("--add-dir")+1])
-assert Path("models/existing").read_text() == "local"
-assert Path("benchmarks/corpus/example.wav").is_symlink()
-assert Path("venv").is_symlink()
-key = sys.argv[-1].split()[3]
-import time
-time.sleep(1.5)  # Que los dos carriles se solapen.
-Path(".artefactos/"+key).write_text("pesos")
-plan = Path("docs/orion/TAREAS.md")
-status = "bloqueada (presencia: voz nueva)" if key == "O3-A01" else "verificada"
-plan.write_text(plan.read_text().replace(key+" | 1 | X | pendiente | —",key+" | 1 | X | "+status+" | [x](PROGRESO.md#x)"))
-with Path("docs/orion/PROGRESO.md").open("a") as f:
-    print(key, file=f)
-if key == "O3-A02":
-    Path("new.py").write_text("passed=True")
-    Path("binding.lua").write_text("return true")
-if claude:
-    print('{"type":"result","subtype":"success","is_error":false,"usage":{"input_tokens":20,"output_tokens":5}}')
-else:
-    print('{"type":"turn.completed","usage":{"input_tokens":22,"output_tokens":3}}')
-'''
 
 
 @pytest.fixture
@@ -285,51 +247,8 @@ def test_persistent_pytest_error_does_not_request_new_measurement(tmp_path, p30,
     assert "No repitas el ensayo" in repair
 
 
-# El servicio real se lanza con este envoltorio: los agentes y la suite son el FAKE de arriba.
-SHIM = """import sys
-from pathlib import Path
-from codexnight import aislamiento, cli, integracion, proveedores, proyecto
-proyecto.BASE_ESTADO = Path({estado!r})
-proyecto.LANZADOR = [sys.executable, {shim!r}]
-proveedores.CODEX = proveedores.EXEC[0] = {fake!r}
-proveedores.GRAPH = integracion.GRAPH = None
-aislamiento.test_command = lambda root, order, apart=False: [{fake!r}, "sandbox"]
-# Claude simulado: mismo agente falso, sin bubblewrap ni suscripción.
-proveedores.claude_command = lambda root, cache, model, task, effort="medium": [{fake!r}, "claude-fake", "--model", model, task]
-proveedores.check_subscription = lambda: None
-cli.main()
-"""
-
-
 def test_systemd(tmp_path):
-    src = tmp_path/"project"
-    src.mkdir()
-    escribir_toml(src)
-    fake = tmp_path/"fake"
-    fake.write_text(FAKE.replace("RETRYFLAG", f"{tmp_path}/retry"))
-    fake.chmod(0o700)
-    shim = tmp_path/"lanzador.py"
-    shim.write_text(SHIM.format(estado=str(tmp_path/"state"), shim=str(shim), fake=str(fake)))
-
-    def invoke(*cmd):
-        return sp.check_output(cmd, cwd=src, text=True)
-
-    def codexnight(*args):
-        return invoke(sys.executable, shim, *args)
-    invoke("git", "init", "-q")
-    invoke("git", "-c", "user.name=test", "-c", "user.email=test@localhost", "commit", "--allow-empty", "-qm", "init")
-    (src/"venv").mkdir()
-    (src/"models").mkdir()
-    (src/"models/existing").write_text("local")
-    (src/"benchmarks/corpus").mkdir(parents=True)
-    (src/"benchmarks/corpus/example.wav").touch()
-    docs = src/"docs/orion"
-    docs.mkdir(parents=True)
-    (docs/"PROGRESO.md").write_text("previo\n")
-    (src/"private.db").write_text("personal")
-    (src/"ORION-3.0-GUIA-DE-IMPLEMENTACION.md").write_text(
-        "| O3-A01 · X | — |\n| O3-A02 · X | — |\n| O3-A03 · X | A01 |\n")
-    (docs/"TAREAS.md").write_text("".join(f"| O3-A0{i} | 1 | X | pendiente | — |\n" for i in range(1, 4)))
+    src, codexnight, invoke = simulado(tmp_path)
 
     def start(*args):
         codexnight(*args)
