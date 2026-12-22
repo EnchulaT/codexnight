@@ -129,7 +129,7 @@ acciones:
     if args.action is None:
         ejecucion = (args.hours is not None or args.until or args.una_vez or args.limpio or args.tokens
                      or args.tasks != 30 or args.carriles != 2 or args.solo_claude or args.claude_extra)
-        args.action = "start" if ejecucion else "tablero" if sys.stdout.isatty() else "status"
+        args.action = "start" if ejecucion else "observatorio" if sys.stdout.isatty() else "status"
     if not args.worker:
         matches = [a for a in ACTIONS if a.startswith(args.action.rstrip(",."))]
         if len(matches) != 1:

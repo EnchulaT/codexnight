@@ -28,7 +28,7 @@ class TestTelemetria(unittest.TestCase):
             self.assertEqual(len(es),1)
             self.assertEqual(es[0].status,"salida 0")
     def test_safe(self):
-        self.assertNotIn("secretvalue",safe("token=secretvalue"))
+        self.assertNotIn("secretvalue",safe("token=secretvalue"))  # privacidad:ok (valor de prueba inventado)
         self.assertNotIn("\x1b",safe("\x1b[31mError"))
     def test_demo_counts(self):
         s=demo_snapshot()
