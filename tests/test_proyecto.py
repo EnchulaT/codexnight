@@ -1,12 +1,9 @@
 from pathlib import Path
-import runpy
 
 import pytest
 
-from ayuda import escribir_toml, usar
+from ayuda import escribir_toml, modulos, usar
 from codexnight.proyecto import SinProyecto, buscar_raiz, cargar_proyecto
-
-CLI = Path(__file__).resolve().parents[1] / "src/codexnight/cli.py"
 
 
 def proyecto(tmp_path, registro, guia, **cambios):
@@ -14,10 +11,8 @@ def proyecto(tmp_path, registro, guia, **cambios):
     (tmp_path / "docs/orion").mkdir(parents=True, exist_ok=True)
     (tmp_path / "docs/orion/TAREAS.md").write_text(registro)
     (tmp_path / "ORION-3.0-GUIA-DE-IMPLEMENTACION.md").write_text(guia)
-    m = runpy.run_path(str(CLI))
-    g = usar(m, cargar_proyecto(tmp_path))
-    g["HISTORY"] = tmp_path / "historial.jsonl"
-    return m
+    usar(cargar_proyecto(tmp_path))
+    return modulos()
 
 
 def test_prefijo_configurable(tmp_path):
@@ -71,7 +66,7 @@ def test_valores_por_defecto(tmp_path):
 
 def test_estado_igual_al_de_3_0():
     import hashlib
-    from codexnight.cli import dir_estado
+    from codexnight.proyecto import dir_estado
     assert dir_estado(Path("/x/y")).name == hashlib.sha256(b"/x/y").hexdigest()[:12]
 
 
@@ -84,8 +79,8 @@ def test_copia_sin_venv(tmp_path):
     sp.check_call(["git", "init", "-q"], cwd=src)
     sp.check_call(["git", "add", "a.py"], cwd=src)
     sp.check_call(["git", "-c", "user.name=t", "-c", "user.email=t@l", "commit", "-qm", "i"], cwd=src)
-    m = runpy.run_path(str(CLI))
-    usar(m, cargar_proyecto(tmp_path))
+    m = modulos()
+    usar(cargar_proyecto(tmp_path))
     m["snapshot"](src, tmp_path / "copia")
     assert not (tmp_path / "copia/venv").is_symlink()
 
@@ -102,7 +97,7 @@ def _proyecto_prompt(tmp_path, propio=None):
 
 def test_prompt_sin_variables_sueltas(tmp_path):
     import re
-    from codexnight.cli import armar_prompt
+    from codexnight.proveedores import armar_prompt
     for medir, validar, carriles in ((False, False, 1), (True, False, 2), (True, True, 2)):
         texto = armar_prompt(_proyecto_prompt(tmp_path), "O3-A05" if medir else "O3-A01", "",
                              solo_validar=validar, carriles=carriles)
@@ -111,13 +106,13 @@ def test_prompt_sin_variables_sueltas(tmp_path):
 
 
 def test_prompt_con_llaves(tmp_path):
-    from codexnight.cli import armar_prompt
+    from codexnight.proveedores import armar_prompt
     texto = armar_prompt(_proyecto_prompt(tmp_path, 'Ejemplo: {"a": 1} y ${nada}'), "O3-A01", "")
     assert '{"a": 1}' in texto and "${nada}" in texto
 
 
 def test_prompt_validar(tmp_path):
-    from codexnight.cli import armar_prompt
+    from codexnight.proveedores import armar_prompt
     texto = armar_prompt(_proyecto_prompt(tmp_path), "O3-A05", "", solo_validar=True)
     assert "Solo diagnostica" in texto and "reloj real" not in texto
 
@@ -148,7 +143,7 @@ def test_init_no_sobrescribe(tmp_path, monkeypatch):
 def test_lanzador_aislado():
     # Con -I el directorio de trabajo (la raíz del proyecto) no entra en sys.path:
     # una carpeta «codexnight» del proyecto no puede suplantar a la herramienta.
-    from codexnight.cli import LANZADOR
+    from codexnight.proyecto import LANZADOR
     assert LANZADOR[1:] == ["-I", "-m", "codexnight"]
 
 
@@ -167,6 +162,5 @@ def test_copia_de_otro_plan_se_ignora(tmp_path):
     sp.check_call(["git", "tag", "base"], cwd=copia)
     assert m["copy_ready"](copia)
     assert m["registro_vigente"](tmp_path / "estado/ultima") == tmp_path
-    m["P"] = m["main"].__globals__["P"]
     (copia / "docs/orion/TAREAS.md").write_text("| O31-A01 | 3.1.1 | X | verificada | — |\n")
     assert m["registro_vigente"](tmp_path / "estado/ultima") == copia

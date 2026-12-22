@@ -1,7 +1,10 @@
 """Lo propio de cada proyecto, leído de su codexnight.toml."""
 from dataclasses import dataclass, field
+import hashlib
+import os
 from pathlib import Path
 import re
+import sys
 import tomllib
 
 ARCHIVO = "codexnight.toml"
@@ -94,3 +97,56 @@ def cargar_proyecto(raiz: Path) -> Proyecto:
         venv=copias.get("venv"),
         enlaces=list(copias.get("enlaces", [])),
     )
+
+
+# Estado del proyecto actual: main() lo fija con configurar(); los demás módulos lo leen como pr.X.
+# Proyecto actual (codexnight.toml). main() lo carga; las pruebas lo fijan a mano.
+P: Proyecto | None = None
+BASE_ESTADO = Path.home()/".local/state/codexnight"
+STATE = BASE_ESTADO
+# Cómo se relanza codexnight a sí mismo (servicio de systemd y controlador de merge).
+LANZADOR = [sys.executable, "-I", "-m", "codexnight"]
+UNIT = "codexnight"
+ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+HISTORY = STATE/"historial.jsonl"
+LEVEL_NAMES = {1: "fácil", 2: "media", 3: "difícil"}
+DONE = ("verificada", "integrada", "medida", "aceptada")
+
+
+def dir_estado(raiz):
+    """Un directorio de estado por raíz de proyecto, con la misma fórmula que en Orión 3.0."""
+    return BASE_ESTADO/hashlib.sha256(bytes(Path(raiz).resolve())).hexdigest()[:12]
+
+
+def configurar(proyecto):
+    """Fija el proyecto y lo que depende de él: estado, historial, unidad y entorno de los agentes."""
+    global P, STATE, HISTORY, UNIT
+    P = proyecto
+    STATE = dir_estado(P.raiz)
+    HISTORY = STATE/"historial.jsonl"
+    UNIT = "codexnight-" + STATE.name
+    ENV.update(P.entorno_agentes)
+
+
+def levels():
+    return P.niveles, P.minutos
+
+
+def level(key):
+    return levels()[0].get(key, 2)
+
+
+def measures(key, status=""):
+    """Filas que miden: necesitan el equipo para ellas solas."""
+    return key in P.mide or key in P.horas or "pendiente de medición" in status
+
+
+def effective_level(key, attempt):
+    # Cada intento fallido sube un nivel de modelo y esfuerzo.
+    return min(3, level(key) + attempt - 1)
+
+
+def timeout_seconds(key):
+    # Duración de la medición y margen para preparar y analizar el ensayo.
+    return (P.horas.get(key, 0) + P.margen.get(key, 1)) * 3600
+

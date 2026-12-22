@@ -23,3 +23,6 @@ Repositorio público https://github.com/EnchulaT/codexnight con la etiqueta `v0.
 
 ## CN-A08
 Orión usa la herramienta con su `codexnight.toml`: `plan` y `status` salieron idénticas antes y después del cambio. Se retiraron `scripts/codexnight/` y `docs/codexnight/` y el toml pasó a Orión 3.1. Al cambiar de prefijo apareció un fallo: `plan` leía la copia de la última noche, que era de 3.0. Ahora codexnight usa esa copia solo si sirve para el plan actual (`registro_vigente`).
+
+## CN-B01
+`cli.py` (1.621 líneas) partido con `ast` en `proyecto` (152), `cola` (142), `aislamiento` (161), `proveedores` (300), `integracion` (486), `informe` (320) y `cli` (218). El estado que `configurar()` reasigna (`P`, `STATE`, `HISTORY`, `UNIT`, `BASE_ESTADO`, `LANZADOR`) vive en `proyecto` y los demás lo leen como `pr.X`. Las pruebas importan los módulos y cambian lo que necesitan con `monkeypatch`, y un fixture restaura el estado global en cada prueba. La prueba de systemd usa un lanzador que pone los agentes simulados y llama a `cli.main()`. Sin cambios de comportamiento: `plan`, `yo` y `status` dan la misma salida que la versión de un archivo en un proyecto de ejemplo. 32 pruebas pasan, en cualquier orden.

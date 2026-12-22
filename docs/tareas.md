@@ -10,7 +10,7 @@
 | CN-A06 | 0.1 | Publicable | verificada | [x](progreso.md#cn-a06) |
 | CN-A07 | 0.1 | Publicar | verificada | [x](progreso.md#cn-a07) |
 | CN-A08 | 0.1 | Orión la usa | verificada | [x](progreso.md#cn-a08) |
-| CN-B01 | 0.2 | Módulos | pendiente | — |
+| CN-B01 | 0.2 | Módulos | verificada | [x](progreso.md#cn-b01) |
 | CN-B02 | 0.2 | Flujos | pendiente | — |
 | CN-B03 | 0.2 | Tablero | pendiente | — |
 | CN-B04 | 0.2 | Previo y contexto mínimo | pendiente | — |
