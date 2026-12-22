@@ -2,12 +2,12 @@
 
 | ID | Versión | Unidad | Estado | Evidencia |
 |---|---|---|---|---|
-| CN-A01 | 0.1 | Repositorio | pendiente | — |
-| CN-A02 | 0.1 | Proyecto | pendiente | — |
-| CN-A03 | 0.1 | Estado y arranque | pendiente | — |
-| CN-A04 | 0.1 | Prompt | pendiente | — |
-| CN-A05 | 0.1 | init | pendiente | — |
-| CN-A06 | 0.1 | Publicable | pendiente | — |
+| CN-A01 | 0.1 | Repositorio | verificada | [x](progreso.md#cn-a01) |
+| CN-A02 | 0.1 | Proyecto | verificada | [x](progreso.md#cn-a02) |
+| CN-A03 | 0.1 | Estado y arranque | verificada | [x](progreso.md#cn-a03) |
+| CN-A04 | 0.1 | Prompt | verificada | [x](progreso.md#cn-a04) |
+| CN-A05 | 0.1 | init | verificada | [x](progreso.md#cn-a05) |
+| CN-A06 | 0.1 | Publicable | verificada | [x](progreso.md#cn-a06) |
 | CN-A07 | 0.1 | Publicar | pendiente | — |
 | CN-A08 | 0.1 | Orión la usa | pendiente | — |
 | CN-B01 | 0.2 | Módulos | pendiente | — |
