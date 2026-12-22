@@ -88,3 +88,35 @@ def test_copia_sin_venv(tmp_path):
     usar(m, cargar_proyecto(tmp_path))
     m["snapshot"](src, tmp_path / "copia")
     assert not (tmp_path / "copia/venv").is_symlink()
+
+
+def _proyecto_prompt(tmp_path, propio=None):
+    escribir_toml(tmp_path)
+    if propio is not None:
+        (tmp_path / "propio.md").write_text(propio)
+        texto = (tmp_path / "codexnight.toml").read_text().replace(
+            'prefijo = "O3"', 'prefijo = "O3"\nprompt = "propio.md"')
+        (tmp_path / "codexnight.toml").write_text(texto)
+    return cargar_proyecto(tmp_path)
+
+
+def test_prompt_sin_variables_sueltas(tmp_path):
+    import re
+    from codexnight.cli import armar_prompt
+    for medir, validar, carriles in ((False, False, 1), (True, False, 2), (True, True, 2)):
+        texto = armar_prompt(_proyecto_prompt(tmp_path), "O3-A05" if medir else "O3-A01", "",
+                             solo_validar=validar, carriles=carriles)
+        assert ("O3-A05" if medir else "O3-A01") in texto
+        assert not re.search(r"\$[A-Za-z{]", texto), texto
+
+
+def test_prompt_con_llaves(tmp_path):
+    from codexnight.cli import armar_prompt
+    texto = armar_prompt(_proyecto_prompt(tmp_path, 'Ejemplo: {"a": 1} y ${nada}'), "O3-A01", "")
+    assert '{"a": 1}' in texto and "${nada}" in texto
+
+
+def test_prompt_validar(tmp_path):
+    from codexnight.cli import armar_prompt
+    texto = armar_prompt(_proyecto_prompt(tmp_path), "O3-A05", "", solo_validar=True)
+    assert "Solo diagnostica" in texto and "reloj real" not in texto
