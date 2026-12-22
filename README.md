@@ -204,7 +204,7 @@ enlaces = ["models", "data/*.wav"]       # large local resources, symlinked (glo
 
 [contexto]                               # optional
 secciones = ["Interfaces", "Contratos", "Método"]  # guide headings always sent with every row
-criterio = '`|\\d|pytest'                # regex: replaces the built-in check of what is verifiable
+criterio = '`|\d|pytest'                 # regex: replaces the built-in check of what is verifiable
 
 [flujos]                                 # optional
 carpeta = "flujos"                       # where workflows live
