@@ -1,0 +1,31 @@
+# codexnight.toml de Orión 3.0, usado por las pruebas.
+[plan]
+nombre = "Orión 3.0"
+registro = "docs/orion/TAREAS.md"
+guia = "ORION-3.0-GUIA-DE-IMPLEMENTACION.md"
+progreso = "docs/orion/PROGRESO.md"
+prefijo = "O3"
+humano = 'presencia:|f[ií]sic|ac[uú]stic|escucha subjetiva|voz nueva|voluntari'
+
+[niveles]
+minutos = { facil = 25, media = 50, dificil = 100 }
+facil = ["O3-B04", "O3-C06", "O3-C08", "O3-I01", "O3-F03", "O3-G01", "O3-G03", "O3-H04"]
+dificil = ["O3-A05", "O3-A06", "O3-B05", "O3-C05", "O3-D11", "O3-D08", "O3-D09", "O3-E04", "O3-E06", "O3-G04", "O3-H03", "O3-I02", "O3-I03", "O3-I04"]
+mide = ["O3-A05", "O3-A06", "O3-A07", "O3-B05", "O3-C04", "O3-C05", "O3-C07", "O3-D04", "O3-D10", "O3-D11", "O3-D09", "O3-E03", "O3-E04", "O3-E05", "O3-E06", "O3-G04", "O3-G05", "O3-H01", "O3-H03", "O3-I02", "O3-I03", "O3-I04"]
+
+[medicion]
+horas = { "O3-A05" = 1, "O3-I04" = 8 }
+margen = { "O3-I04" = 2 }
+
+[pruebas]
+suite = ["./venv/bin/python", "-m", "pytest", "tests", "-q", "--tb=short", "--ignore=tests/test_recursos.py"]
+aparte = [["./venv/bin/python", "-m", "pytest", "tests/test_recursos.py", "-q", "--tb=short"]]
+entorno = { ALSA_CONFIG_PATH = "/dev/null" }
+
+[agentes]
+entorno = { OPENBLAS_NUM_THREADS = "1", OMP_NUM_THREADS = "1" }
+
+[copias]
+venv = "venv"
+enlaces = ["models", "llama.cpp", "piper", "tests/datos/voz_muestra.wav",
+           "benchmarks/corpus/*.wav", "benchmarks/corpus/corpus.csv", "benchmarks/corpus/espontaneo"]

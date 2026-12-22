@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ejecutor nocturno de Orión 3.0 para Linux."""
+"""codexnight: supervisor nocturno de agentes de código sobre un plan en tablas Markdown (Linux)."""
 import argparse
 import contextlib
 import fcntl
@@ -16,18 +16,17 @@ import sys
 import threading
 import time
 
+from codexnight.proyecto import Proyecto, SinProyecto, buscar_raiz, cargar_proyecto, patron_fila
+
 # Modelo y esfuerzo de Codex por nivel efectivo: fácil, media, difícil.
 CODEX_LEVELS = {1: ("gpt-6.2-sol", "medium"), 2: ("gpt-6.2-sol", "high"), 3: ("gpt-6.3-astra", "medium")}
 MODEL = CODEX_LEVELS[3][0]
-PLAN = Path("docs/orion/TAREAS.md")
-GUIDE = Path("ORION-3.0-GUIA-DE-IMPLEMENTACION.md")
-PROGRESS = Path("docs/orion/PROGRESO.md")
-SOURCE = Path(__file__).resolve().parents[2]
-STATE = Path.home()/".local/state/codexnight"/hashlib.sha256(bytes(SOURCE)).hexdigest()[:12]
-UNIT = "codexnight-" + STATE.name
-TEST = ["./venv/bin/python", "-m", "pytest", "tests", "-q", "--tb=short"]
-ENV = dict(os.environ, OPENBLAS_NUM_THREADS="1",
-           OMP_NUM_THREADS="1", PYTHONDONTWRITEBYTECODE="1")
+# Proyecto actual (codexnight.toml). main() lo carga; las pruebas lo fijan a mano.
+P: Proyecto | None = None
+BASE_ESTADO = Path.home()/".local/state/codexnight"
+STATE = BASE_ESTADO
+UNIT = "codexnight"
+ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 CODEX = str(next(iter(sorted(Path.home().glob(".npm/_npx/*/node_modules/@openai/codex-linux-x64/vendor/*/bin/codex"),
                              key=lambda p: p.stat().st_mtime, reverse=True)), "codex"))
 GRAPH = shutil.which("code-review-graph") or next(
@@ -38,15 +37,20 @@ EXEC = [CODEX, "exec", "-c", 'approval_policy="never"',
 HISTORY = STATE/"historial.jsonl"
 LEVEL_NAMES = {1: "fácil", 2: "media", 3: "difícil"}
 DONE = ("verificada", "integrada", "medida", "aceptada")
-# Lo que solo puede comprobar el usuario: presencia, hardware físico, escucha o voz nueva.
-HUMAN = re.compile(r"presencia:|f[ií]sic|ac[uú]stic|escucha subjetiva|voz nueva|voluntari")
+
+
+def configurar(proyecto):
+    """Fija el proyecto y lo que depende de él: estado, historial, unidad y entorno de los agentes."""
+    global P, STATE, HISTORY, UNIT
+    P = proyecto
+    STATE = BASE_ESTADO/hashlib.sha256(bytes(P.raiz)).hexdigest()[:12]
+    HISTORY = STATE/"historial.jsonl"
+    UNIT = "codexnight-" + STATE.name
+    ENV.update(P.entorno_agentes)
 
 
 def levels():
-    data = json.loads(Path(__file__).resolve().with_name("niveles.json").read_text())
-    table = {key: number for number, name in LEVEL_NAMES.items() for key in data.get(name, [])}
-    minutes = {number: data["minutos"][name] for number, name in LEVEL_NAMES.items()}
-    return table, minutes
+    return P.niveles, P.minutos
 
 
 def level(key):
@@ -55,8 +59,7 @@ def level(key):
 
 def measures(key, status=""):
     """Filas que miden: necesitan el equipo para ellas solas."""
-    listed = json.loads(Path(__file__).resolve().with_name("niveles.json").read_text()).get("mide", [])
-    return key in listed or key in MEASURE_HOURS or "pendiente de medición" in status
+    return key in P.mide or key in P.horas or "pendiente de medición" in status
 
 
 def effective_level(key, attempt):
@@ -78,19 +81,20 @@ def common_dir(root):
 
 
 def rows(root):
-    return parse_rows((root/PLAN).read_text())
+    return parse_rows((root/P.registro).read_text())
 
 
 def parse_rows(text):
     table = {}
+    row = patron_fila(P.prefijo)
     for line in text.splitlines():
-        if re.match(r"^\| O3-[A-Z]\d+ ", line):
+        if row.match(line):
             key, release, title, state, evidence = map(str.strip, line.strip("|").split("|"))
             if key in table:
                 raise ValueError(f"ID duplicado {key}")
             table[key] = (release, title, state.lower(), evidence)
     if not table:
-        raise ValueError("No se encontró la tabla O3")
+        raise ValueError(f"No se encontró la tabla {P.prefijo}")
     return table
 
 
@@ -99,20 +103,18 @@ def is_open(status):
             or bool(re.search(r"\b(?:pendientes?|falta[n]?)\b", status)))
 
 
-# Duración de la medición y margen para preparar y analizar el ensayo.
-MEASURE_HOURS = {"O3-A05": 1, "O3-I04": 8}
-
-
 def timeout_seconds(key):
-    return (MEASURE_HOURS.get(key, 0) + (2 if key == "O3-I04" else 1)) * 3600
+    # Duración de la medición y margen para preparar y analizar el ensayo.
+    return (P.horas.get(key, 0) + P.margen.get(key, 1)) * 3600
 
 
 def dependencies(root):
     deps = {}
-    for line in (root/GUIDE).read_text().splitlines():
-        if re.match(r"^\| O3-[A-Z]\d+ ", line):
+    row = patron_fila(P.prefijo)
+    for line in (root/P.guia).read_text().splitlines():
+        if row.match(line):
             key = line.split()[1]
-            deps[key] = ["O3-"+d for d in re.findall(r"[A-Z]\d{2}", line.split("|")[2])]
+            deps[key] = [f"{P.prefijo}-"+d for d in re.findall(r"[A-Z]\d{2}", line.split("|")[2])]
     return deps
 
 
@@ -142,11 +144,12 @@ def blockers(key, table, deps):
     """Dependencias sin cerrar y filas que el estado señala como dueñas de lo pendiente."""
     status = table[key][2]
     missing = [d for d in deps.get(key, []) if d in table and not table[d][2].startswith(DONE)]
+    prefix = P.prefijo.lower()
     # «pendiente de enrutar en el agente (o3-d08)»: ese tramo es de otra fila.
-    named = {f"O3-{m.upper()}" for m in re.findall(r"\bo3-([a-z]\d{2})\b", status)}
+    named = {f"{P.prefijo}-{m.upper()}" for m in re.findall(rf"(?<![\w-]){re.escape(prefix)}-([a-z]\d{{2}})\b", status)}
     # «llamadas pendientes de d11»: tras «pendiente» basta el ID corto.
     tail = status[status.find("pendiente"):] if "pendiente" in status else ""
-    named |= {f"O3-{m.upper()}" for m in re.findall(r"(?<![\w-])([a-i]\d{2})\b", tail)}
+    named |= {f"{P.prefijo}-{m.upper()}" for m in re.findall(r"(?<![\w-])([a-z]\d{2})\b", tail)}
     named -= {key}
     return missing + sorted(r for r in named if r in table and is_open(table[r][2]) and r not in missing)
 
@@ -159,7 +162,7 @@ def classify(root, entries=None):
     for key, (_, _, status, _) in table.items():
         if not is_open(status):
             group = "hecha"
-        elif HUMAN.search(status):
+        elif P.humano.search(status):
             group = "tuya"
         elif status.startswith("bloqueada (técnica:"):
             group = "técnica"
@@ -187,7 +190,7 @@ def estimate_minutes(key, entries=None):
     spent = sorted(e["minutos"] for e in (history() if entries is None else entries)
                    if e.get("avance") and e.get("nivel") == number and "minutos" in e)
     base = spent[len(spent)//2] if len(spent) >= 3 else defaults[number]
-    return base + MEASURE_HOURS.get(key, 0)*60
+    return base + P.horas.get(key, 0)*60
 
 
 def hours_text(minutes):
@@ -269,12 +272,13 @@ def snapshot(src, dest):
 def prepare_resources(src, root, cache):
     """Expone los insumos locales sin incluirlos en commits ni duplicar los pesos."""
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-    links = {name: src/name for name in ("models", "llama.cpp", "piper")}
-    links["tests/datos/voz_muestra.wav"] = src/"tests/datos/voz_muestra.wav"
-    corpus = Path("benchmarks/corpus")
-    for item in (src/corpus).glob("*"):
-        if item.suffix == ".wav" or item.name in ("corpus.csv", "espontaneo"):
-            links[str(corpus/item.name)] = item
+    links = {}
+    for pattern in P.enlaces:
+        if any(c in pattern for c in "*?["):
+            for item in sorted(src.glob(pattern)):
+                links[str(item.relative_to(src))] = item
+        else:
+            links[pattern] = src/pattern
     links[".artefactos"] = cache
     exclude = common_dir(root)/"info/exclude"
     ignored = set(exclude.read_text().splitlines())
@@ -458,19 +462,19 @@ def dispatch(root, cache, folder, key, attempt, task, deadline, cooldown, note, 
     return "plazo", used
 
 
-def test_command(root, resources=False):
-    # test_recursos necesita el PID 1 de systemd, ajeno al usuario de pytest.
+def test_command(root, order, apart=False):
+    """Una orden de pruebas en bwrap sin red. Las órdenes «aparte» ven además /proc/1."""
     cmd = ["bwrap", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent",
            "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
            "--tmpfs", "/tmp",
            "--tmpfs", "/run", "--bind", str(root), str(root), "--ro-bind", str(root/".git"),
            str(root/".git"), "--chdir", str(root)]
-    cmd.extend(["--setenv", "ALSA_CONFIG_PATH", "/dev/null"])
+    for name, value in P.entorno.items():
+        cmd.extend(["--setenv", name, value])
     # Montar /proc/1 impide que las pruebas de aislamiento aniden otro bwrap.
-    if resources:
-        return cmd + ["--ro-bind", "/proc/1", "/proc/1", "--", *TEST[:3],
-                      "tests/test_recursos.py", *TEST[4:]]
-    return cmd + ["--", *TEST, "--ignore=tests/test_recursos.py"]
+    if apart:
+        cmd += ["--ro-bind", "/proc/1", "/proc/1"]
+    return cmd + ["--", *order]
 
 
 def run(cmd, cwd, log, deadline):
@@ -568,18 +572,19 @@ def validate(root, before, previous, key):
         return "Actualiza únicamente la fila asignada"
     release, title, status, link = after[key]
     if (release, title) != before[key][:2] or not status.startswith(
-            ("verificada", "integrada", "medida", "aceptada", "bloqueada", "en curso", "descartada")) or "PROGRESO.md#" not in link:
+            ("verificada", "integrada", "medida", "aceptada", "bloqueada", "en curso", "descartada")) or (
+            P.progreso and f"{P.progreso.name}#" not in link):
         return "Revisa estado y enlace a la evidencia"
-    evidence = (root/PROGRESS).read_text()
-    if not evidence.startswith(previous.rstrip()) or key not in evidence[len(previous.rstrip()):]:
+    evidence = (root/P.progreso).read_text() if P.progreso else ""
+    if P.progreso and (not evidence.startswith(previous.rstrip()) or key not in evidence[len(previous.rstrip()):]):
         return "Conserva la evidencia anterior y añade la nueva al final con el ID"
     if status.startswith("bloqueada") and not status.startswith(
             ("bloqueada (presencia:", "bloqueada (técnica:")):
         return "Agota el trabajo automático. Especifica presencia o fallo técnico comprobado"
-    if status.startswith("bloqueada (técnica:") and "Intento real" not in evidence[len(previous.rstrip()):]:
+    if status.startswith("bloqueada (técnica:") and P.progreso and "Intento real" not in evidence[len(previous.rstrip()):]:
         return "Falta Intento real con comando, error y alternativa probada. Descargas autorizadas"
     if status.startswith("bloqueada") and (extras(root) or
-            set(git(root, "diff", "--name-only").decode().splitlines()) - {str(PLAN), str(PROGRESS)}):
+            set(git(root, "diff", "--name-only").decode().splitlines()) - {str(P.registro), str(P.progreso)}):
         return "Conserva los avances y usa en curso o verificada según la evidencia"
     return ""
 
@@ -605,20 +610,20 @@ La ejecución anterior ya terminó y registró su evidencia. Solo diagnostica
 y corrige el fallo de validación indicado abajo. No repitas el ensayo ni los bancos ya
 medidos. Si se invalidó la evidencia, documenta la causa y deja la aceptación pendiente.
 No debilites pruebas ni modifiques componentes ajenos para forzar un resultado."""
-    elif key in MEASURE_HOURS:
+    elif key in P.horas:
         ensayo += f"""
-Ejecuta la prueba de resistencia de {MEASURE_HOURS[key]} h de reloj real.
+Ejecuta la prueba de resistencia de {P.horas[key]} h de reloj real.
 Dispones de hasta {timeout_seconds(key)//3600} h en este intento. Espera hasta que termine.
 No sustituyas la medición por tiempo acelerado. Usa un proceso local y espera sin sondeos
 continuos. Registra duración, interrupciones, recuperación y lo que falte de la guía.
 No suspendas el ordenador en uso ni modifiques su configuración global. Para las pérdidas
 automatizables usa dispositivos aislados, sin atribuirles una suspensión física real."""
-    return f"""Trabaja exclusivamente en {key} de Orión 3.0, primera fila elegible asignada.
+    return f"""Trabaja exclusivamente en {key} de {P.nombre}, primera fila elegible asignada.
 {ensayo}
 Antes de comenzar revisa git status y diff, incluidos archivos nuevos. Puede haber un relevo
 por cuota. Conserva trabajo parcial y comprueba si hay mediciones activas o terminadas antes
 de repetirlas. No inicies un segundo ensayo si ya existe uno válido.
-Lee AGENTS.md, la fila en {PLAN}, su sección en {GUIDE} y solo la evidencia necesaria.
+Lee AGENTS.md, la fila en {P.registro}, su sección en {P.guia} y solo la evidencia necesaria.
 Para ahorrar tokens usa primero las herramientas MCP de code-review-graph, con el índice
 recién construido de esta copia: semantic_search_nodes_tool (include_source y
 expand_neighbors), query_graph_tool (callers_of, tests_for, importers_of),
@@ -655,7 +660,7 @@ Si hay avance parcial, conserva la palabra pendiente en el estado. Si solo queda
 acción humana, usa el sufijo "pendiente de presencia: acción concreta" en la misma fila.
 Actualiza solo esa fila con el estado más avanzado demostrado según la guía (en curso,
 verificada, integrada, medida, aceptada o descartada) y enlace PROGRESO.md#... Añade
-al FINAL de {PROGRESS} evidencia, ID, comandos, mediciones, limitaciones, reversión y próximo ID.
+al FINAL de {P.progreso} evidencia, ID, comandos, mediciones, limitaciones, reversión y próximo ID.
 Solo si no existe avance automatizable usa bloqueada (presencia: acción humana concreta)
 o bloqueada (técnica: causa comprobada) con "Intento real" y comando, error y alternativa
 en la evidencia. No repitas diagnósticos anteriores sin comprobarlos. No pases a otra tarea.
@@ -689,11 +694,11 @@ def run_suite(root, prefix, deadline, note):
 
 def run_suite_unlocked(root, prefix, deadline, note):
     limit = min(deadline, time.monotonic()+1800)
-    for resources in (True, False):
-        suffix = ".recursos" if resources else ".tests"
+    orders = [(order, True, ".recursos" if not i else f".recursos{i}") for i, order in enumerate(P.aparte)]
+    for order, apart, suffix in orders + [(P.suite, False, ".tests")]:
         for retry in range(3):
             tests = prefix.with_suffix(suffix if not retry else f".retry{retry}{suffix}")
-            rc = run(test_command(root, resources), root, tests, limit)
+            rc = run(test_command(root, order, apart), root, tests, limit)
             result = tests.read_text(errors="replace")
             if not rc:
                 summary = result.strip().splitlines()
@@ -709,13 +714,15 @@ def run_suite_unlocked(root, prefix, deadline, note):
     return ""
 
 
-def merge_rows(base, ours, theirs):
-    """Controlador de merge de TAREAS.md: combina fila por fila. Devuelve el texto o None si choca."""
+def merge_rows(base, ours, theirs, prefix=None):
+    """Controlador de merge del registro: combina fila por fila. Devuelve el texto o None si choca."""
+    pattern = re.compile(rf"^\| ({re.escape(prefix or P.prefijo)}-[A-Z]\d+) ")
+
     def split(text):
         lines = text.splitlines(keepends=True)
         keyed = {}
         for i, line in enumerate(lines):
-            found = re.match(r"^\| (O3-[A-Z]\d+) ", line)
+            found = pattern.match(line)
             if found:
                 keyed[found[1]] = i
         return lines, keyed
@@ -739,15 +746,15 @@ def setup_integration(root):
     """Atributos de merge de la copia: evidencia por unión y registro por filas."""
     info = common_dir(root)/"info"
     info.mkdir(exist_ok=True)
-    rules = {f"/{PROGRESS} merge=union", f"/{PLAN} merge=tareas"}
+    rules = {f"/{P.registro} merge=tareas"} | ({f"/{P.progreso} merge=union"} if P.progreso else set())
     attributes = info/"attributes"
     present = set(attributes.read_text().splitlines()) if attributes.exists() else set()
     with attributes.open("a") as out:
         for rule in sorted(rules - present):
             print(rule, file=out)
-    git(root, "config", "merge.tareas.name", "Registro O3 fila por fila")
+    git(root, "config", "merge.tareas.name", f"Registro {P.prefijo} fila por fila")
     git(root, "config", "merge.tareas.driver",
-        f"{sys.executable} {Path(__file__).resolve()} --merge-rows %O %A %B")
+        f"{sys.executable} {Path(__file__).resolve()} --merge-rows %O %A %B {P.prefijo}")
 
 
 def lane_patch(repo):
@@ -851,8 +858,8 @@ class Lane:
         if not self.root.exists():
             git(self.sup.root, "worktree", "add", "-q", "-B", f"carril-{self.name}", str(self.root), "HEAD")
         if not (self.root/"venv").exists():
-            (self.root/"venv").symlink_to(SOURCE/"venv", target_is_directory=True)
-        prepare_resources(SOURCE, self.root, self.sup.cache)
+            (self.root/"venv").symlink_to(P.raiz/"venv", target_is_directory=True)
+        prepare_resources(P.raiz, self.root, self.sup.cache)
         build_graph(self.root, self.note)
         self.phase(fase="libre", tarea="", modelo="")
 
@@ -904,8 +911,8 @@ class Lane:
         self.phase(tarea=key, nivel=LEVEL_NAMES[level(key)], inicio=started, intento=1,
                    fase="preparando", modelo="")
         # La referencia siempre es el último commit validado, incluso tras una interrupción.
-        before = parse_rows(git(self.root, "show", f"HEAD:{PLAN}").decode())
-        previous = git(self.root, "show", f"HEAD:{PROGRESS}").decode()
+        before = parse_rows(git(self.root, "show", f"HEAD:{P.registro}").decode())
+        previous = git(self.root, "show", f"HEAD:{P.progreso}").decode() if P.progreso else ""
         head = git(self.root, "rev-parse", "HEAD")
         task_tokens = 0
         error = sup.errors.pop(key, "")
@@ -1063,8 +1070,8 @@ class Supervisor:
                     self.stop("Sin más filas elegibles en esta ejecución. Revisa bloqueos y pendientes.")
                     return None
                 key = options[0]
-                if key in MEASURE_HOURS and not lane.pending.exists() and \
-                        self.deadline-time.monotonic() < MEASURE_HOURS[key]*3600+900:
+                if key in P.horas and not lane.pending.exists() and \
+                        self.deadline-time.monotonic() < P.horas[key]*3600+900:
                     lane.note(f"{key} diferida por tiempo insuficiente para el ensayo completo")
                     self.skip.add(key)
                     continue
@@ -1146,12 +1153,12 @@ class Supervisor:
             {"continuo": bool(getattr(args, "continuo", False)), "horas": args.hours,
              "carriles": args.carriles, "inicio": time.time()}))
         if not self.root.exists():
-            snapshot(SOURCE, self.root)
+            snapshot(P.raiz, self.root)
             setup_integration(self.root)
             if args.previous:
                 self.carried = carry_over(args.previous, self.root, self.note)
         setup_integration(self.root)
-        prepare_resources(SOURCE, self.root, self.cache)
+        prepare_resources(P.raiz, self.root, self.cache)
         ENV.update(HF_HOME=str(self.cache/"hf"), UV_CACHE_DIR=str(self.cache/"uv"),
                    PIP_CACHE_DIR=str(self.cache/"pip"), TORCH_HOME=str(self.cache/"torch"))
         git(self.root, "rev-parse", "base")
@@ -1229,7 +1236,7 @@ def lane_states(folder):
 
 def copy_ready(root):
     # Mientras se arma la copia hay archivos sin commit base.
-    return (root/PLAN).exists() and sp.run(["git", "rev-parse", "-q", "--verify", "base"], cwd=root,
+    return (root/P.registro).exists() and sp.run(["git", "rev-parse", "-q", "--verify", "base"], cwd=root,
                                            capture_output=True).returncode == 0
 
 
@@ -1262,33 +1269,34 @@ def friendly_event(line, titles):
     who = LANE_LABEL.get(lane[1], lane[1]).split(" (")[0] if lane else ""
     text = text[lane.end():] if lane else text
     name = lambda key: f"{key} {titles.get(key, '')}".strip()
+    k = re.escape(P.prefijo) + r"-\w+"
     rules = [
-        (r"(O3-\w+) intento (\d+) · \w+ · (\S+ \S+) ·", lambda m: f"{who} empezó {name(m[1])}"
+        (rf"({k}) intento (\d+) · \w+ · (\S+ \S+) ·", lambda m: f"{who} empezó {name(m[1])}"
          + (f" (intento {m[2]})" if m[2] != "1" else "") + f" con {friendly_model(m[3])}"),
         (r"Cuota agotada de (\w+)\. Nuevo intento disponible en (\d+) s",
          lambda m: f"{m[1].capitalize()} se quedó sin cuota hasta las "
                    f"{datetime.strptime(line[:19], '%Y-%m-%d %H:%M:%S')+timedelta(seconds=int(m[2])):%H:%M};"
                    " sigue con el otro proveedor"),
         (r"Ambas cuotas agotadas", lambda m: "Codex y Claude sin cuota: espera a que vuelva una"),
-        (r"(O3-\w+) comprobando pytest sobre lo integrado", lambda m: f"{who} prueba {m[1]} junto con lo ya terminado"),
-        (r"(O3-\w+) comprobando pytest", lambda m: f"{who} corre todas las pruebas de {m[1]}"),
+        (rf"({k}) comprobando pytest sobre lo integrado", lambda m: f"{who} prueba {m[1]} junto con lo ya terminado"),
+        (rf"({k}) comprobando pytest", lambda m: f"{who} corre todas las pruebas de {m[1]}"),
         (r"(\d+) passed", lambda m: f"{who}: pruebas bien ({m[1]} pasaron)"),
         (r"pytest salió con", lambda m: f"{who}: falló una prueba; la repite por si fue casualidad"),
         (r"Reintentando solo pytest", lambda m: None),
-        (r"(O3-\w+) sin validar · (.*)", lambda m: f"{who}: {m[1]} no pasó la revisión ({m[2][:70]}); lo corrige"),
-        (r"(O3-\w+) apartada", lambda m: f"{who} apartó {name(m[1])} tras tres intentos fallidos"),
-        (r"(O3-\w+) no se pudo integrar", lambda m: f"{who}: {m[1]} chocó con otro trabajo; lo rehace encima"),
+        (rf"({k}) sin validar · (.*)", lambda m: f"{who}: {m[1]} no pasó la revisión ({m[2][:70]}); lo corrige"),
+        (rf"({k}) apartada", lambda m: f"{who} apartó {name(m[1])} tras tres intentos fallidos"),
+        (rf"({k}) no se pudo integrar", lambda m: f"{who}: {m[1]} chocó con otro trabajo; lo rehace encima"),
         (r"Espera a que termine una medición", lambda m: f"{who} espera a que el otro termine de medir"),
-        (r"(O3-\w+) diferida", lambda m: f"{m[1]} queda para otro ciclo: no alcanza el tiempo para medir"),
+        (rf"({k}) diferida", lambda m: f"{m[1]} queda para otro ciclo: no alcanza el tiempo para medir"),
         (r"Arrastradas (\d+) tareas", lambda m: f"Retomó {m[1]} filas ya terminadas del ciclo anterior"),
-        (r"Arrastrado el avance sin validar de (O3-\w+)", lambda m: f"{who} retoma {m[1]} donde quedó"),
-        (r"No se pudo arrastrar el avance sin validar de (O3-\w+)",
+        (rf"Arrastrado el avance sin validar de ({k})", lambda m: f"{who} retoma {m[1]} donde quedó"),
+        (rf"No se pudo arrastrar el avance sin validar de ({k})",
          lambda m: f"{m[1]} empieza de nuevo: su avance anterior ya no encaja"),
         (r"Sin más filas", lambda m: "No quedan filas para los agentes: lo que falta te necesita a ti"),
         (r"Plazo del ciclo cumplido", lambda m: "Terminó el ciclo de 9 h; el siguiente sigue donde quedó"),
         (r"Ciclo terminado", lambda m: "Empieza un ciclo nuevo con lo último del proyecto"),
         (r"Límite de", lambda m: "Se alcanzó el límite fijado de tiempo, tokens o tareas"),
-        (r"(O3-\w+) (\S.*) · [0-9a-f]{7}$", lambda m: f"✓ {who} terminó {name(m[1])}: {m[2]}"),
+        (rf"({k}) (\S.*) · [0-9a-f]{{7}}$", lambda m: f"✓ {who} terminó {name(m[1])}: {m[2]}"),
         (r"Error", lambda m: f"Error: {text[:110]}"),
     ]
     for pattern, render in rules:
@@ -1422,10 +1430,10 @@ def show_mine(root):
         for key in mine:
             _, title, status, link = table[key]
             action = status.split("presencia:", 1)[1].strip().removesuffix(")") if "presencia:" in status else status
-            anchor = re.search(r"PROGRESO\.md#[^)\s]+", link)
+            anchor = re.search(re.escape(P.progreso.name) + r"#[^)\s]+", link) if P.progreso else None
             print(f"  {key} {title}: {action}")
             if anchor:
-                print(f"      evidencia: docs/orion/{anchor[0]}")
+                print(f"      evidencia: {P.progreso.parent/anchor[0]}")
     blocked = [k for k, g in groups.items() if g in ("técnica", "revisar")]
     if blocked:
         print("Para revisar contigo (bloqueo técnico o dos pasadas sin avance):")
@@ -1478,12 +1486,16 @@ def main():
     parser.add_argument("--previous", type=Path, help=argparse.SUPPRESS)
     if sys.argv[1:2] == ["--merge-rows"]:
         base, ours, theirs = (Path(x).read_text() for x in sys.argv[2:5])
-        merged = merge_rows(base, ours, theirs)
+        merged = merge_rows(base, ours, theirs, sys.argv[5])
         if merged is None:
             sys.exit(1)
         Path(sys.argv[3]).write_text(merged)
         return
     args = parser.parse_args()
+    try:
+        configurar(cargar_proyecto(buscar_raiz(Path.cwd())))
+    except SinProyecto as exc:
+        parser.exit(2, f"codexnight: {exc}\n")
     if args.worker:
         try:
             worker(args.worker, args)
@@ -1510,7 +1522,7 @@ def main():
         parser.print_help()
         return
     current = STATE/"ultima"
-    latest = current/"repo" if copy_ready(current/"repo") else SOURCE
+    latest = current/"repo" if copy_ready(current/"repo") else P.raiz
     if args.action in ("plan", "preview"):
         print(f"Registro de {latest}")
         overview(latest)
@@ -1542,8 +1554,8 @@ def main():
         patch = current.resolve(strict=True)/"cambios.patch"
         if not patch.is_file():
             parser.error("Sin parche validado")
-        git(SOURCE, "apply", "--check", str(patch))
-        git(SOURCE, "apply", str(patch))
+        git(P.raiz, "apply", "--check", str(patch))
+        git(P.raiz, "apply", str(patch))
         print("Parche aplicado sin preparar ni confirmar cambios en el proyecto")
         return
     if args.until:
@@ -1571,7 +1583,7 @@ def main():
             previous = ["--previous", str(current.resolve())]
     if not args.solo_claude:
         sp.run(EXEC+["--version"], check=True)
-    sp.run(["systemd-run", "--user", "--collect", "--unit="+UNIT, "--working-directory="+str(SOURCE),
+    sp.run(["systemd-run", "--user", "--collect", "--unit="+UNIT, "--working-directory="+str(P.raiz),
             "--setenv=PATH="+os.environ["PATH"], "-p", "UMask=0077", "-p", "TimeoutStopSec=10",
             "systemd-inhibit", "--what=sleep:idle", "--why=Codexnight", sys.executable,
             str(Path(__file__).resolve()), "--worker", str(folder), "--hours", str(args.hours),

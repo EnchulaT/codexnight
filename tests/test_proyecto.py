@@ -1,0 +1,69 @@
+from pathlib import Path
+import runpy
+
+import pytest
+
+from ayuda import escribir_toml, usar
+from codexnight.proyecto import SinProyecto, buscar_raiz, cargar_proyecto
+
+CLI = Path(__file__).resolve().parents[1] / "src/codexnight/cli.py"
+
+
+def proyecto(tmp_path, registro, guia, **cambios):
+    escribir_toml(tmp_path, **cambios)
+    (tmp_path / "docs/orion").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs/orion/TAREAS.md").write_text(registro)
+    (tmp_path / "ORION-3.0-GUIA-DE-IMPLEMENTACION.md").write_text(guia)
+    m = runpy.run_path(str(CLI))
+    g = usar(m, cargar_proyecto(tmp_path))
+    g["HISTORY"] = tmp_path / "historial.jsonl"
+    return m
+
+
+def test_prefijo_configurable(tmp_path):
+    m = proyecto(tmp_path,
+                 "| O31-A01 | 3.1.1 | X | pendiente | — |\n| O31-A02 | 3.1.1 | Y | pendiente | — |\n",
+                 "| O31-A02 · Y | A01 | … | … |\n", prefijo='"O31"')
+    assert m["dependencies"](tmp_path)["O31-A02"] == ["O31-A01"]
+    assert next(m["candidates"](tmp_path, set())) == "O31-A01"
+
+
+def test_prefijos_parecidos(tmp_path):
+    m = proyecto(tmp_path,
+                 "| O3-A01 | 1 | X | pendiente | — |\n| O31-A01 | 3.1.1 | X | pendiente | — |\n",
+                 "| O3-A01 · X | — |\n| O31-A01 · X | — |\n")
+    assert list(m["rows"](tmp_path)) == ["O3-A01"]
+    assert list(m["dependencies"](tmp_path)) == ["O3-A01"]
+
+
+def test_fases_altas(tmp_path):
+    m = proyecto(tmp_path,
+                 "| O31-A02 | 3.1.1 | X | medida (x), pendiente de l02 | — |\n"
+                 "| O31-L02 | 3.1.1 | Y | pendiente | — |\n",
+                 "| O31-A02 · X | — |\n| O31-L02 · Y | — |\n", prefijo='"O31"')
+    assert m["classify"](tmp_path)["O31-A02"] == "espera"
+
+
+def test_sin_toml(tmp_path):
+    with pytest.raises(SinProyecto, match="codexnight init"):
+        buscar_raiz(tmp_path)
+
+
+def test_raiz_desde_subcarpeta(tmp_path):
+    escribir_toml(tmp_path)
+    (tmp_path / "a/b").mkdir(parents=True)
+    assert buscar_raiz(tmp_path / "a/b") == tmp_path
+
+
+def test_falta_obligatorio(tmp_path):
+    escribir_toml(tmp_path, texto="[plan]\nregistro = \"r.md\"\nguia = \"g.md\"\nprefijo = \"T\"\n")
+    with pytest.raises(SinProyecto, match="suite"):
+        cargar_proyecto(tmp_path)
+
+
+def test_valores_por_defecto(tmp_path):
+    escribir_toml(tmp_path, texto='[plan]\nregistro = "r.md"\nguia = "g.md"\nprefijo = "T"\n'
+                                  '[pruebas]\nsuite = ["pytest"]\n')
+    p = cargar_proyecto(tmp_path)
+    assert (p.nombre, p.progreso, p.venv, p.enlaces) == (tmp_path.name, None, None, [])
+    assert p.minutos == {1: 25, 2: 50, 3: 100} and p.humano.search("pendiente de presencia: x")

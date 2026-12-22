@@ -5,10 +5,28 @@ import shutil
 import subprocess as sp
 import tempfile
 import time
+import atexit
 import json
+import sys
 import unittest
 
+from ayuda import ORION30, escribir_toml, usar
+from codexnight.proyecto import cargar_proyecto
+
 CLI = Path(__file__).resolve().parents[1] / "src/codexnight/cli.py"
+_CARPETAS = []
+atexit.register(lambda: [c.cleanup() for c in _CARPETAS])
+
+
+def cargar(raiz=None):
+    """El módulo recién cargado, con el proyecto de Orión 3.0 escrito en raiz (o en una carpeta temporal)."""
+    m = runpy.run_path(str(CLI))
+    if raiz is None:
+        _CARPETAS.append(tempfile.TemporaryDirectory())
+        raiz = _CARPETAS[-1].name
+    escribir_toml(raiz)
+    m["P"] = usar(m, cargar_proyecto(raiz))["P"]
+    return m
 
 FAKE = '''#!/usr/bin/env python3
 import sys
@@ -50,11 +68,11 @@ else:
 
 class Night(unittest.TestCase):
     def test_partial_status_and_dependencies(self):
-        runner = runpy.run_path(str(CLI))
+        runner = cargar()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             runner["classify"].__globals__["HISTORY"] = root/"historial.jsonl"
-            plan = root/runner["PLAN"]
+            plan = root/runner["P"].registro
             plan.parent.mkdir(parents=True)
             states = {
                 "A04": "verificada (pruebas)",
@@ -68,7 +86,7 @@ class Night(unittest.TestCase):
             }
             plan.write_text("".join(f"| O3-{k} | 1 | X | {v} | — |\n" for k,v in states.items()))
             deps = {"A05": "A04", "C02": "C01"}
-            (root/runner["GUIDE"]).write_text("".join(
+            (root/runner["P"].guia).write_text("".join(
                 f"| O3-{k} · X | {deps.get(k, '—')} |\n" for k in states))
             # Lo físico o de presencia pasa al usuario; C02 espera a C01.
             self.assertEqual(list(runner["candidates"](root, set())), ["O3-A07", "O3-C01"])
@@ -85,14 +103,14 @@ class Night(unittest.TestCase):
             self.assertEqual(list(runner["candidates"](root, set())), ["O3-C01"])
 
     def test_easy_first_and_escalation(self):
-        m = runpy.run_path(str(CLI))
+        m = cargar()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             m["classify"].__globals__["HISTORY"] = root/"historial.jsonl"
-            (root/m["PLAN"]).parent.mkdir(parents=True)
+            (root/m["P"].registro).parent.mkdir(parents=True)
             keys = ["O3-A06", "O3-D04", "O3-I01"]
-            (root/m["PLAN"]).write_text("".join(f"| {k} | 1 | X | pendiente | — |\n" for k in keys))
-            (root/m["GUIDE"]).write_text("".join(f"| {k} · X | — |\n" for k in keys))
+            (root/m["P"].registro).write_text("".join(f"| {k} | 1 | X | pendiente | — |\n" for k in keys))
+            (root/m["P"].guia).write_text("".join(f"| {k} · X | — |\n" for k in keys))
             self.assertEqual(list(m["candidates"](root, set())), ["O3-I01", "O3-D04", "O3-A06"])
         self.assertEqual([m["codex_choice"]("O3-I01", a) for a in (1, 2, 3)],
                          [("gpt-6.2-sol", "medium"), ("gpt-6.2-sol", "high"), ("gpt-6.3-astra", "medium")])
@@ -104,7 +122,7 @@ class Night(unittest.TestCase):
         self.assertTrue(m["allowed"]("benchmarks/results/presencia_a07.jsonl"))
 
     def test_carry_pending_and_set_aside(self):
-        m = runpy.run_path(str(CLI))
+        m = cargar()
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             src = tmp/"src"
@@ -133,7 +151,7 @@ class Night(unittest.TestCase):
             self.assertTrue((root/"venv").is_symlink())
 
     def test_graph_points_to_copy(self):
-        m = runpy.run_path(str(CLI))
+        m = cargar()
         if not m["GRAPH"]:
             self.skipTest("code-review-graph no instalado")
         root = Path("/tmp/copia")
@@ -152,7 +170,7 @@ class Night(unittest.TestCase):
             self.assertEqual(m["graph_calls"](log), 2)
 
     def test_merge_rows(self):
-        m = runpy.run_path(str(CLI))
+        m = cargar()
         row = lambda k, s: f"| O3-{k} | 1 | X | {s} | — |\n"
         base = "# Registro\n" + row("A01", "pendiente") + row("A02", "pendiente")
         ours = "# Registro\n" + row("A01", "verificada") + row("A02", "pendiente")
@@ -164,28 +182,28 @@ class Night(unittest.TestCase):
         self.assertIsNone(m["merge_rows"](base, ours, "# Otro\n" + row("A01", "pendiente") + row("A02", "medida")))
 
     def test_named_blocker_waits(self):
-        m = runpy.run_path(str(CLI))
+        m = cargar()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             m["classify"].__globals__["HISTORY"] = root/"historial.jsonl"
-            (root/m["PLAN"]).parent.mkdir(parents=True)
-            (root/m["PLAN"]).write_text(
+            (root/m["P"].registro).parent.mkdir(parents=True)
+            (root/m["P"].registro).write_text(
                 "| O3-D04 | 1 | X | medida (x), pendiente de enrutar en el agente (o3-d08) | — |\n"
                 "| O3-D08 | 1 | X | pendiente | — |\n"
                 "| O3-E03 | 1 | X | medida (x), llamadas pendientes de D11 | — |\n"
                 "| O3-D11 | 1 | X | pendiente | — |\n")
-            (root/m["GUIDE"]).write_text("| O3-D04 · X | — |\n| O3-D08 · X | D04 |\n")
+            (root/m["P"].guia).write_text("| O3-D04 · X | — |\n| O3-D08 · X | D04 |\n")
             groups = m["classify"](root)
             self.assertEqual((groups["O3-D04"], groups["O3-D08"]), ("espera", "lista"))
             self.assertEqual(groups["O3-E03"], "espera")
 
     def test_both_lanes_work_and_lock_guards_measurements(self):
         import argparse, fcntl, threading
-        m = runpy.run_path(str(CLI))
+        m = cargar()
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             m["heavy_work"].__globals__["STATE"] = folder
-            sup = m["Supervisor"](folder, argparse.Namespace(hours=1, tokens=0, tasks=30, carriles=2))
+            sup = m["Supervisor"](folder, argparse.Namespace(hours=1, tokens=0, tasks=30, carriles=2, solo_claude=False))
             sup.poll = 0.02
             queue = ["O3-A06", "O3-F01"]  # mide, código: ya no se esperan entre sí
             sup.acquire.__globals__.update(candidates=lambda root, skip: iter([k for k in queue if k not in skip]))
@@ -219,13 +237,13 @@ class Night(unittest.TestCase):
             measuring.close()
 
     def test_timeouts(self):
-        runner = runpy.run_path(str(CLI))
+        runner = cargar()
         for key, hours in (("O3-A05", 2), ("O3-I04", 10), ("O3-D04", 1)):
             self.assertEqual(runner["timeout_seconds"](key), hours * 3600)
         self.assertIn("1 h de reloj real", runner["prompt"]("O3-A05", ""))
 
     def test_real_quota_events_only(self):
-        m = runpy.run_path(str(CLI))
+        m = cargar()
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp)/"events"
             for item in [
@@ -242,7 +260,7 @@ class Night(unittest.TestCase):
             self.assertGreater(m["quota"](log), 0)
 
     def test_fallback_and_recovery(self):
-        m = runpy.run_path(str(CLI))
+        m = cargar()
         dispatch = m["dispatch"]
         calls = []
         def simulate(cmd, cwd, log, deadline):
@@ -271,7 +289,7 @@ class Night(unittest.TestCase):
             self.assertEqual(m["claude_model"]("O3-C08",3), m["OPUS"])
 
     def test_persistent_pytest_error_does_not_request_new_measurement(self):
-        m = runpy.run_path(str(CLI))
+        m = cargar()
         def fail(cmd, root, log, deadline):
             log.write_text("FAILED tests/test_remoto.py::test_https")
             return 1
@@ -292,12 +310,12 @@ class Night(unittest.TestCase):
             path = src/"scripts/codexnight/codexnight"
             path.parent.mkdir(parents=True)
             shutil.copy2(CLI, path)
-            shutil.copy2(CLI.with_name("niveles.json"), path.parent)
+            escribir_toml(src)
             fake = Path(tmp)/"fake"
             fake.write_text(FAKE.replace("RETRYFLAG", f"{tmp}/retry"))
             fake.chmod(0o700)
-            text = path.read_text().replace("run(test_command(root, resources),", 'run([CODEX, "sandbox"],')
-            text = text.replace('EXEC = [CODEX,', f'STATE = Path("{tmp}")/"state"\nCODEX = "{fake}"\nGRAPH = None\nEXEC = [CODEX,')
+            text = path.read_text().replace("run(test_command(root, order, apart),", 'run([CODEX, "sandbox"],')
+            text = text.replace('EXEC = [CODEX,', f'BASE_ESTADO = Path("{tmp}")/"state"\nCODEX = "{fake}"\nGRAPH = None\nEXEC = [CODEX,')
             # Claude simulado: mismo agente falso, sin bubblewrap ni suscripción.
             text = text.replace('if __name__ == "__main__":', f"""def claude_command(root, cache, model, task, effort="medium"):
     return ["{fake}", "claude-fake", "--model", model, task]
@@ -327,11 +345,11 @@ if __name__ == "__main__":""")
             (docs/"TAREAS.md").write_text("".join(
                 f"| O3-A0{i} | 1 | X | pendiente | — |\n" for i in range(1,4)))
             def start(*args):
-                invoke(path,*args)
+                invoke(sys.executable, path,*args)
                 for _ in range(300):
-                    status = invoke(path,"status")
+                    status = invoke(sys.executable, path,"status")
                     if "detenido" in status.splitlines()[0]:
-                        return invoke(path,"log")
+                        return invoke(sys.executable, path,"log")
                     time.sleep(.1)
                 self.fail(status)
             log = start("--tokens","20","--una-vez")
@@ -343,7 +361,7 @@ if __name__ == "__main__":""")
             # Los dos carriles trabajaron a la vez y sus filas vecinas se combinaron.
             self.assertIn("[codex] O3-A01 intento 1", log)
             self.assertIn("[claude] O3-A02 intento 1", log)
-            folder = Path(tmp)/"state/ultima"
+            folder = next((Path(tmp)/"state").glob("*/ultima"))
             repo = folder/"repo"
             plan = (repo/"docs/orion/TAREAS.md").read_text()
             self.assertIn("O3-A01 | 1 | X | bloqueada (presencia: voz nueva)", plan)
@@ -373,10 +391,10 @@ if __name__ == "__main__":""")
             self.assertFalse((lane/"validacion.json").exists())
             self.assertIn("O3-A03 | 1 | X | medida", (repo/"docs/orion/TAREAS.md").read_text())
             invoke("git","apply","--check",folder/"cambios.patch")
-            invoke(path,"apply")
+            invoke(sys.executable, path,"apply")
             self.assertEqual((src/"new.py").read_text(),"passed=True")
-            self.assertIn("Avance del plan", invoke(path,"status"))
-            self.assertIn("O3-A01", invoke(path,"yo"))
+            self.assertIn("Avance del plan", invoke(sys.executable, path,"status"))
+            self.assertIn("O3-A01", invoke(sys.executable, path,"yo"))
             # Una ejecución nueva arrastra lo validado de la anterior y no repite filas.
             invoke("git","apply","-R",folder/"cambios.patch")
             self.assertFalse((src/"new.py").exists())
@@ -384,7 +402,7 @@ if __name__ == "__main__":""")
             self.assertIn("Arrastradas 3 tareas validadas", log)
             self.assertIn("Sin más filas", log)
             self.assertNotIn("intento", log.split("Arrastradas")[1])
-            self.assertEqual((Path(tmp)/"state/ultima/repo/new.py").read_text(),"passed=True")
+            self.assertEqual((folder/"repo/new.py").read_text(),"passed=True")
 
 if __name__ == "__main__":
     unittest.main()
