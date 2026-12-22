@@ -46,3 +46,15 @@ Tablero de terminal con Textual (`tablero.py`): cuatro paneles (cola, carriles, 
 - `detener` y `aplicar` salen de `main` a `integracion`; `lane_patch`, `apply_patch`, `carry_over` y `set_aside` pasan a `aislamiento`, para que `integracion` siga bajo 500 líneas.
 
 Pruebas en `tests/test_tablero.py`: datos del tablero, pausa del supervisor, los cuatro paneles y las teclas sin pantalla (`run_test`), y el arranque sin argumentos sin terminal. 51 pruebas pasan.
+
+## CN-B04
+Comprobación previa sin modelo y paquete de contexto mínimo (`previo.py`).
+- `comprobar`: rechaza la fila que no está en la guía o cuyo criterio está vacío, es demasiado corto (menos de 4 palabras) o es subjetivo y corto (menos de 8 palabras). Cuenta como verificable cualquier orden, cifra, comparación, referencia a otra fila o resultado observable. `[contexto] criterio` sustituye la regla.
+- El supervisor comprueba la fila en `acquire`, antes de preparar la copia. Si la rechaza, la registra en el historial con su motivo y su firma (huella de sus líneas en el registro y en la guía), y la aparta. Queda en «revisar» hasta que la fila cambie. Un rechazo no cuenta como pasada sin avance. `yo` y el tablero muestran el motivo.
+- `paquete`: la línea del registro, la sección de la guía (recortada a la introducción, la fila y sus dependencias si pasa de 8000 caracteres), las secciones de `[contexto] secciones` (por defecto Interfaces y Contratos), el estado de las dependencias y los archivos citados que no existen.
+- Prompt reordenado: lo común a todas las filas va primero; medir, la fila, el diagnóstico y el paquete van al final.
+- Decidido: los archivos citados que no existen se avisan en el paquete, no se rechazan, porque muchas filas crean archivos. El disco y las dependencias ya se comprobaban (`work` y `candidates`). El grafo no se consulta desde Python: el prompt pide a los agentes `get_minimal_context_tool` primero.
+
+Medición sobre el plan real de Orión 3.1 (82 filas abiertas, solo lectura): el texto que lee el agente para empezar una fila (prompt, AGENTS.md, guía entera y su línea del registro, frente al prompt con el paquete y AGENTS.md) baja entre el 75 y el 82 %, con mediana del 78 %, en 40 filas. Ninguna de las 82 se rechaza. La primera versión del criterio, que exigía palabras clave, rechazaba 38: por eso pasó a detectar lo vago.
+
+Pruebas en `tests/test_previo.py`. Las guías de las pruebas anteriores pasan al formato de cuatro columnas con criterio. 58 pruebas pasan.

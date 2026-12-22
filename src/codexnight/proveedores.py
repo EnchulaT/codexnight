@@ -9,6 +9,7 @@ from string import Template
 import subprocess as sp
 import time
 
+from codexnight import previo
 from codexnight import proyecto as pr
 from codexnight.aislamiento import claude_environment, equipment_lock, run
 from codexnight.proyecto import ENV, LEVEL_NAMES, effective_level, level, timeout_seconds
@@ -295,24 +296,25 @@ def plantilla():
     return dict(zip(parts[1::2], parts[2::2]))
 
 
-def armar_prompt(p, fila, error, solo_validar=False, carriles=1):
-    """Prompt de una fila: plantilla genérica del paquete más el párrafo propio del proyecto."""
+def armar_prompt(p, fila, error, solo_validar=False, carriles=1, contexto=True):
+    """Prompt de una fila: plantilla genérica, párrafo propio del proyecto y, al final, la fila con su contexto."""
     secciones = plantilla()
     elegidas = ["inicio"]
     if carriles > 1:
         elegidas.append("candado")
     if solo_validar:
         elegidas.append("validar")
-    elif fila in p.horas:
-        elegidas.append("medir")
     propio = (p.raiz/p.prompt).read_text().strip() if p.prompt else ""
-    elegidas += ["trabajo"] + (["propio"] if propio else []) + ["cierre"]
-    elegidas += (["evidencia"] if p.progreso else []) + ["final"]
+    paquete = previo.paquete(p, p.raiz, fila) if contexto else ""
+    elegidas += ["trabajo", "leer_paquete" if paquete else "leer", "herramientas"]
+    elegidas += (["propio"] if propio else []) + ["cierre"] + (["evidencia"] if p.progreso else []) + ["final"]
+    elegidas += (["medir"] if fila in p.horas and not solo_validar else []) + ["fila"]
+    elegidas += ["contexto"] if paquete else []
     texto = "".join(secciones[nombre] for nombre in elegidas)
     return Template(texto).safe_substitute(
         fila=fila, nombre=p.nombre, registro=p.registro, guia=p.guia, progreso=p.progreso or "",
         candado=equipment_lock(), horas=p.horas.get(fila, 0), limite=p.horas.get(fila, 0) + p.margen.get(fila, 1),
-        error=error, propio=propio).rstrip()
+        error=error, propio=propio, contexto=paquete).rstrip()
 
 
 def prompt(key, error, validation_only=False, lanes=1):

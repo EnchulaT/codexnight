@@ -28,7 +28,7 @@ def estado(tmp_path, monkeypatch):
         "| O3-A02 | 1 | Voz | integrada, pendiente de presencia: escuchar la voz nueva | — |\n"
         "| O3-B04 | 1 | Teclas | pendiente | — |\n"
         "| O3-C01 | 1 | Mezcla | pendiente | — |\n")
-    (tmp_path/p.guia).write_text("| O3-C01 · Mezcla | A01 |\n")
+    (tmp_path/p.guia).write_text("| O3-C01 · Mezcla | A01 | Hace X. | `pytest` pasa. |\n")
     folder = pr.STATE/"20261221-230000-000000"
     lane = folder/"carriles/codex"
     lane.mkdir(parents=True)
@@ -76,6 +76,7 @@ def test_pausa_detiene_la_cola(estado, tmp_path, monkeypatch):
                                                               solo_claude=False))
     sup.poll = 0.02
     monkeypatch.setattr(integracion, "candidates", lambda root, skip: iter(["O3-B04"]))
+    monkeypatch.setattr(integracion, "comprobar", lambda root, key: "")
 
     class Dummy:
         name, pending, state = "codex", tmp_path/"no-existe", {}

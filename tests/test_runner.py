@@ -39,7 +39,7 @@ def test_partial_status_and_dependencies(tmp_path, p30):
     }
     (root/p30.registro).write_text("".join(f"| O3-{k} | 1 | X | {v} | — |\n" for k, v in states.items()))
     deps = {"A05": "A04", "C02": "C01"}
-    (root/p30.guia).write_text("".join(f"| O3-{k} · X | {deps.get(k, '—')} |\n" for k in states))
+    (root/p30.guia).write_text("".join(f"| O3-{k} · X | {deps.get(k, '—')} | Hace X. | `pytest` pasa. |\n" for k in states))
     # Lo físico o de presencia pasa al usuario; C02 espera a C01.
     assert list(cola.candidates(root, set())) == ["O3-A07", "O3-C01"]
     assert next(cola.candidates(root, {"O3-A07"})) == "O3-C01"
@@ -57,7 +57,7 @@ def test_partial_status_and_dependencies(tmp_path, p30):
 def test_easy_first_and_escalation(tmp_path, p30):
     keys = ["O3-A06", "O3-D04", "O3-I01"]
     (tmp_path/p30.registro).write_text("".join(f"| {k} | 1 | X | pendiente | — |\n" for k in keys))
-    (tmp_path/p30.guia).write_text("".join(f"| {k} · X | — |\n" for k in keys))
+    (tmp_path/p30.guia).write_text("".join(f"| {k} · X | — | Hace X. | `pytest` pasa. |\n" for k in keys))
     assert list(cola.candidates(tmp_path, set())) == ["O3-I01", "O3-D04", "O3-A06"]
     assert [proveedores.codex_choice("O3-I01", a) for a in (1, 2, 3)] == [
         ("gpt-6.2-sol", "medium"), ("gpt-6.2-sol", "high"), ("gpt-6.3-astra", "medium")]
@@ -131,7 +131,7 @@ def test_named_blocker_waits(tmp_path, p30):
         "| O3-D08 | 1 | X | pendiente | — |\n"
         "| O3-E03 | 1 | X | medida (x), llamadas pendientes de D11 | — |\n"
         "| O3-D11 | 1 | X | pendiente | — |\n")
-    (tmp_path/p30.guia).write_text("| O3-D04 · X | — |\n| O3-D08 · X | D04 |\n")
+    (tmp_path/p30.guia).write_text("| O3-D04 · X | — | Hace X. | `pytest` pasa. |\n| O3-D08 · X | D04 | Hace X. | `pytest` pasa. |\n")
     groups = cola.classify(tmp_path)
     assert (groups["O3-D04"], groups["O3-D08"]) == ("espera", "lista")
     assert groups["O3-E03"] == "espera"
@@ -144,6 +144,7 @@ def test_both_lanes_work_and_lock_guards_measurements(tmp_path, p30, monkeypatch
     sup.poll = 0.02
     queue = ["O3-A06", "O3-F01"]  # mide, código: ya no se esperan entre sí
     monkeypatch.setattr(integracion, "candidates", lambda root, skip: iter([k for k in queue if k not in skip]))
+    monkeypatch.setattr(integracion, "comprobar", lambda root, key: "")
 
     class Dummy:
         def __init__(self, name):

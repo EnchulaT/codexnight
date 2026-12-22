@@ -10,7 +10,8 @@ import time
 
 from codexnight import proyecto as pr
 from codexnight.aislamiento import apply_patch, carry_over, common_dir, extras, git, lane_patch, prepare_resources, run_suite, set_aside, snapshot
-from codexnight.cola import candidates, parse_rows, record, rows, validate
+from codexnight.cola import candidates, firma, parse_rows, record, rows, validate
+from codexnight.previo import comprobar
 from codexnight.proveedores import CODEX_LEVELS, GRAPH, HAIKU, OPUS, SONNET, build_graph, dispatch, parse_log, prompt, quota
 from codexnight.proyecto import ENV, LEVEL_NAMES, level
 
@@ -339,6 +340,15 @@ class Supervisor:
                     lane.note(f"{key} diferida por tiempo insuficiente para el ensayo completo")
                     self.skip.add(key)
                     continue
+                if not lane.pending.exists() and key not in self.carried:
+                    with self.git_lock:
+                        motivo = comprobar(self.root, key)
+                    if motivo:  # Sin criterio verificable no se gasta: la fila vuelve a ti para precisarla.
+                        lane.note(f"{key} rechazada sin llamar al modelo: {motivo}")
+                        record(tarea=key, rechazada=motivo, firma=firma(self.root, key), carril=lane.name,
+                               inicio=time.time(), nivel=level(key))
+                        self.skip.add(key)
+                        continue
                 self.running[lane.name] = key
                 return key
 

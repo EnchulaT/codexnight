@@ -1,4 +1,5 @@
 """Registro y guía: filas, dependencias, bloqueos, cola y validación de la fila."""
+import hashlib
 import json
 import re
 
@@ -40,6 +41,33 @@ def dependencies(root):
     return deps
 
 
+def linea(texto, key):
+    """Línea de tabla de la fila key en un registro o una guía («| T-A01 |» o «| T-A01 · título |»)."""
+    fila = re.compile(rf"^\| {re.escape(key)}(?: ·| \|)")
+    return next((line for line in texto.splitlines() if fila.match(line)), "")
+
+
+def firma(root, key):
+    """Huella de cómo está escrita la fila: si cambia, un rechazo anterior deja de valer."""
+    textos = [(root/ruta).read_text() if (root/ruta).exists() else "" for ruta in (pr.P.registro, pr.P.guia)]
+    return hashlib.sha1("\n".join(linea(t, key) for t in textos).encode()).hexdigest()[:12]
+
+
+def rejected(root, entries=None):
+    """Filas cuyo último rechazo previo sigue vigente (la fila no ha cambiado desde entonces)."""
+    last = {}
+    for entry in history() if entries is None else entries:
+        if entry.get("rechazada"):
+            last[entry["tarea"]] = entry.get("firma")
+    return {key for key, huella in last.items() if huella == firma(root, key)}
+
+
+def rejection(key, entries=None):
+    """Motivo del último rechazo previo de la fila, o ""."""
+    return next((e["rechazada"] for e in reversed(history() if entries is None else entries)
+                 if e.get("tarea") == key and e.get("rechazada")), "")
+
+
 def history():
     try:
         lines = pr.HISTORY.read_text().splitlines()
@@ -57,7 +85,7 @@ def stalled(entries=None):
     # Dos pasadas sin avance: se aparta de la cola y queda para revisar.
     counts = {}
     for entry in history() if entries is None else entries:
-        if not entry.get("avance"):
+        if not entry.get("avance") and not entry.get("rechazada"):
             counts[entry["tarea"]] = counts.get(entry["tarea"], 0) + 1
     return {key for key, count in counts.items() if count >= 2}
 
@@ -79,7 +107,7 @@ def blockers(key, table, deps):
 def classify(root, entries=None):
     """Agrupa las filas: hecha, tuya, técnica, revisar, lista o espera."""
     table, deps = rows(root), dependencies(root)
-    stuck = stalled(entries)
+    stuck = stalled(entries) | rejected(root, entries)
     groups = {}
     for key, (_, _, status, _) in table.items():
         if not is_open(status):

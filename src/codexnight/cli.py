@@ -42,6 +42,9 @@ prefijo = "T"  # las filas se llaman T-A01, T-A02, T-B01…
 
 [pruebas]
 suite = ["python3", "-m", "pytest", "-q"]  # se ejecuta sin red en bubblewrap
+
+# [contexto]
+# secciones = ["Interfaces", "Contratos"]  # secciones de la guía que van siempre con cada fila
 """
 AYUDA_INICIAL = """\
 Creado codexnight.toml. Faltan los dos archivos del plan:
@@ -54,7 +57,7 @@ docs/tareas.md (registro; el agente actualiza el estado y la evidencia):
 docs/plan.md (guía; dependencias y criterio de cada fila):
 | Fila | Dependencias | Qué hacer | Pruebas y criterio |
 |---|---|---|---|
-| T-A01 · Primera tarea | — | Qué hay que hacer. | Cómo se comprueba. |
+| T-A01 · Primera tarea | — | Qué hay que hacer. | Qué prueba u orden demuestra que está hecha. |
 """
 
 

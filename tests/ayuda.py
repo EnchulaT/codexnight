@@ -65,7 +65,8 @@ if not claude:
 assert Path("models/existing").read_text() == "local"
 assert Path("benchmarks/corpus/example.wav").is_symlink()
 assert Path("venv").is_symlink()
-key = sys.argv[-1].split()[3]
+import re
+key = re.search(r"Fila asignada: (\\S+)\\.", sys.argv[-1]).group(1)
 import time
 time.sleep(1.5)  # Que los dos carriles se solapen.
 Path(".artefactos/"+key).write_text("pesos")
@@ -129,7 +130,7 @@ def simulado(tmp_path):
     (docs/"PROGRESO.md").write_text("previo\n")
     (src/"private.db").write_text("personal")
     (src/"ORION-3.0-GUIA-DE-IMPLEMENTACION.md").write_text(
-        "| O3-A01 · X | — |\n| O3-A02 · X | — |\n| O3-A03 · X | A01 |\n")
+        "| O3-A01 · X | — | Hace X. | `pytest` pasa. |\n| O3-A02 · X | — | Hace X. | `pytest` pasa. |\n| O3-A03 · X | A01 | Hace X. | `pytest` pasa. |\n")
     (docs/"TAREAS.md").write_text("".join(f"| O3-A0{i} | 1 | X | pendiente | — |\n" for i in range(1, 4)))
 
     return src, codexnight, invoke

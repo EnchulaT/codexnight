@@ -164,6 +164,10 @@ Each row is read for one of these states:
 * **Waiting on another row:** an open state that names another row, as in `pendiente de b03`. The row waits for B03 to finish.
 * **Yours:** a state that matches the `humano` pattern, such as `pendiente de presencia: …`. It goes to `codexnight yo` and leaves the agents' queue.
 
+**Before spending tokens.** Each row is checked without calling a model. A row that is missing from the guide, or whose criterion is empty, too short or only subjective ("make it nicer"), is rejected. It goes to `codexnight yo` and the dashboard with the reason, and it returns to the queue as soon as you edit the row. Any command, number, comparison, reference to another row or observable result ("fails before and passes after") counts as verifiable.
+
+**Minimal context.** Agents no longer read the whole registry and guide. The prompt ends with a context package: the row's registry line, its section of the guide (cut down to the intro and the relevant rows if it is very long), the sections named in `[contexto] secciones`, the state of its dependencies, and any files the row cites that do not exist yet. Everything that is the same for every row comes first, so providers can cache that part of the prompt. On a real 82-row plan, the text an agent reads to start a row dropped by 75–82 %.
+
 ### codexnight.toml reference
 
 ```toml
@@ -197,6 +201,13 @@ entorno = { OMP_NUM_THREADS = "1" }      # environment for agents and tests
 [copias]
 venv = ".venv"                           # symlinked into each copy, never copied
 enlaces = ["models", "data/*.wav"]       # large local resources, symlinked (globs allowed)
+
+[contexto]                               # optional
+secciones = ["Interfaces", "Contratos", "Método"]  # guide headings always sent with every row
+criterio = '`|\\d|pytest'                # regex: replaces the built-in check of what is verifiable
+
+[flujos]                                 # optional
+carpeta = "flujos"                       # where workflows live
 ```
 
 ### Commands

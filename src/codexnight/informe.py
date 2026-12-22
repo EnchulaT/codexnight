@@ -8,7 +8,7 @@ import time
 
 from codexnight import proyecto as pr
 from codexnight.aislamiento import git
-from codexnight.cola import candidates, classify, dependencies, estimate_minutes, history, hours_text, rows
+from codexnight.cola import candidates, classify, dependencies, estimate_minutes, history, hours_text, rejection, rows
 from codexnight.proveedores import claude_model, codex_choice, parse_usage, weighted
 from codexnight.proyecto import DONE, LEVEL_NAMES, level
 
@@ -346,6 +346,8 @@ def datos_tablero(current, activo):
         if group in ("tuya", "técnica", "revisar"):
             status = table[key][2]
             accion = status.split("presencia:", 1)[1].strip().removesuffix(")") if "presencia:" in status else status
+            if group == "revisar" and rejection(key):
+                accion = f"precisa la fila en {pr.P.guia}: {rejection(key)}"
             tuyo.append({"fila": key, "titulo": table[key][1], "accion": accion, "grupo": group})
     report = folder/"informe.txt"
     titles = {k: v[1] for k, v in table.items()}
@@ -376,9 +378,11 @@ def show_mine(root):
                 print(f"      evidencia: {pr.P.progreso.parent/anchor[0]}")
     blocked = [k for k, g in groups.items() if g in ("técnica", "revisar")]
     if blocked:
-        print("Para revisar contigo (bloqueo técnico o dos pasadas sin avance):")
+        print("Para revisar contigo (bloqueo técnico, dos pasadas sin avance o fila sin criterio):")
         for key in blocked:
-            print(f"  {key} {table[key][1]}: {table[key][2]}")
+            motivo = rejection(key)
+            print(f"  {key} {table[key][1]}: " + (f"precisa la fila en {pr.P.guia}: {motivo}" if motivo
+                                                   else table[key][2]))
 
 
 def show_plan(root):

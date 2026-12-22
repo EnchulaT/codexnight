@@ -38,6 +38,8 @@ class Proyecto:
     venv: str | None = None
     enlaces: list[str] = field(default_factory=list)
     flujos: Path = Path("flujos")
+    secciones: tuple = ("Interfaces", "Contratos")
+    criterio: re.Pattern | None = None
 
 
 def buscar_raiz(desde: Path) -> Path:
@@ -65,6 +67,7 @@ def cargar_proyecto(raiz: Path) -> Proyecto:
     plan, niveles = datos.get("plan", {}), datos.get("niveles", {})
     medicion, pruebas = datos.get("medicion", {}), datos.get("pruebas", {})
     copias, agentes = datos.get("copias", {}), datos.get("agentes", {})
+    contexto = datos.get("contexto", {})
     faltan = [k for k in ("registro", "guia", "prefijo") if not plan.get(k)]
     if not pruebas.get("suite"):
         faltan.append("suite")
@@ -78,6 +81,10 @@ def cargar_proyecto(raiz: Path) -> Proyecto:
         humano = re.compile(plan.get("humano", "presencia:"))
     except re.error as exc:
         raise SinProyecto(f"El patrón humano de {ruta} no es válido: {exc}") from None
+    try:
+        criterio = re.compile(contexto["criterio"], re.I) if contexto.get("criterio") else None
+    except re.error as exc:
+        raise SinProyecto(f"El patrón [contexto] criterio de {ruta} no es válido: {exc}") from None
     return Proyecto(
         raiz=raiz,
         nombre=plan.get("nombre", raiz.name),
@@ -99,6 +106,8 @@ def cargar_proyecto(raiz: Path) -> Proyecto:
         venv=copias.get("venv"),
         enlaces=list(copias.get("enlaces", [])),
         flujos=Path(datos.get("flujos", {}).get("carpeta", "flujos")),
+        secciones=tuple(contexto.get("secciones", ("Interfaces", "Contratos"))),
+        criterio=criterio,
     )
 
 

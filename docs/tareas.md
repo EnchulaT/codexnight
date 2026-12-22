@@ -13,7 +13,7 @@
 | CN-B01 | 0.2 | Módulos | verificada | [x](progreso.md#cn-b01) |
 | CN-B02 | 0.2 | Flujos | verificada | [x](progreso.md#cn-b02) |
 | CN-B03 | 0.2 | Tablero | verificada | [x](progreso.md#cn-b03) |
-| CN-B04 | 0.2 | Previo y contexto mínimo | pendiente | — |
+| CN-B04 | 0.2 | Previo y contexto mínimo | verificada | [x](progreso.md#cn-b04) |
 | CN-B05 | 0.2 | Enrutado y revisión barata | pendiente | — |
 | CN-B06 | 0.2 | Pruebas selectivas | pendiente | — |
 | CN-B07 | 0.2 | Contabilidad | pendiente | — |
