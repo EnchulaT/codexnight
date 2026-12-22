@@ -18,4 +18,4 @@
 | CN-B06 | 0.2 | Pruebas selectivas | verificada | [x](progreso.md#cn-b06) |
 | CN-B07 | 0.2 | Contabilidad | verificada | [x](progreso.md#cn-b07) |
 | CN-B08 | 0.2 | Lo tuyo guiado | verificada | [x](progreso.md#cn-b08) |
-| CN-B09 | 0.2 | Medir el ahorro | pendiente | — |
+| CN-B09 | 0.2 | Medir el ahorro | pendiente | Aplazada a 0.2.x por decisión del usuario (2026-12-21): medir en las 10 filas siguientes de Orión requiere gastar tokens reales. Base: `codexnight gasto` e `historial.jsonl`. |

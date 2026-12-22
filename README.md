@@ -321,7 +321,8 @@ comando = ["codexnight", "status"]
 - [x] 0.1: extract from its original project and read any project from `codexnight.toml`
 - [x] 0.2: programmable workflows (`flujos/*.toml`) for agent and human steps
 - [x] 0.2: Textual terminal dashboard
-- [ ] 0.2: lower token spend: pre-checks without a model, minimal context, history-based routing, a cheap local reviewer, selective tests, cost accounting
+- [x] 0.2: lower token spend: pre-checks without a model, minimal context, history-based routing, a cheap local reviewer, selective tests, cost accounting
+- [ ] Measure the real savings on a live project (target: −30 % tokens per row at the same success rate)
 
 See [docs/plan.md](docs/plan.md) for the full plan (in Spanish) and the [open issues](https://github.com/EnchulaT/codexnight/issues) for proposed features and known issues.
 

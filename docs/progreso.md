@@ -96,3 +96,7 @@ Pruebas en `tests/test_gasto.py`: tablas y resumen, ventana de días, propuestas
 - Decidido: el guiado es texto en la terminal, no una pantalla del tablero; el panel «lo tuyo» remite a `codexnight yo`. Un paso `yo` de un flujo se marca con `flujos.hecho`, igual que `codexnight flujo hecho`.
 
 Pruebas en `tests/test_yo.py`: estados tras la acción humana, lista con comandos, marca que desbloquea la fila que esperaba, marca en la copia de la ejecución (parche y suite al día, se niega con el servicio activo), guiado de una fila y de un flujo con respuestas simuladas, y `codexnight yo hecho`. 86 pruebas pasan.
+
+## Cierre de 0.2 (2026-12-21)
+
+B01–B08 verificadas. B09 (medir el ahorro con tokens reales) queda pendiente por decisión del usuario; la línea base es `codexnight gasto` y `historial.jsonl`. La versión pasa a 0.2.0.
