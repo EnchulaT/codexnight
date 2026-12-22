@@ -25,6 +25,8 @@ MODEL = CODEX_LEVELS[3][0]
 P: Proyecto | None = None
 BASE_ESTADO = Path.home()/".local/state/codexnight"
 STATE = BASE_ESTADO
+# Cómo se relanza codexnight a sí mismo (servicio de systemd y controlador de merge).
+LANZADOR = [sys.executable, "-m", "codexnight"]
 UNIT = "codexnight"
 ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 CODEX = str(next(iter(sorted(Path.home().glob(".npm/_npx/*/node_modules/@openai/codex-linux-x64/vendor/*/bin/codex"),
@@ -39,11 +41,16 @@ LEVEL_NAMES = {1: "fácil", 2: "media", 3: "difícil"}
 DONE = ("verificada", "integrada", "medida", "aceptada")
 
 
+def dir_estado(raiz):
+    """Un directorio de estado por raíz de proyecto, con la misma fórmula que en Orión 3.0."""
+    return BASE_ESTADO/hashlib.sha256(bytes(Path(raiz).resolve())).hexdigest()[:12]
+
+
 def configurar(proyecto):
     """Fija el proyecto y lo que depende de él: estado, historial, unidad y entorno de los agentes."""
     global P, STATE, HISTORY, UNIT
     P = proyecto
-    STATE = BASE_ESTADO/hashlib.sha256(bytes(P.raiz)).hexdigest()[:12]
+    STATE = dir_estado(P.raiz)
     HISTORY = STATE/"historial.jsonl"
     UNIT = "codexnight-" + STATE.name
     ENV.update(P.entorno_agentes)
@@ -263,9 +270,10 @@ def snapshot(src, dest):
             shutil.copy2(p, dest/name, follow_symlinks=False)
     git(dest, "add", "-f", "--", ".")
     git(dest, "commit", "-qm", "Base local " + git(src, "rev-parse", "HEAD").decode().strip())
-    with (dest/".git/info/exclude").open("a") as exclude:
-        exclude.write("\n/venv\n")
-    (dest/"venv").symlink_to(src/"venv", target_is_directory=True)
+    if P.venv:
+        with (dest/".git/info/exclude").open("a") as exclude:
+            exclude.write(f"\n/{P.venv}\n")
+        (dest/P.venv).symlink_to(src/P.venv, target_is_directory=True)
     git(dest, "tag", "base")
 
 
@@ -754,7 +762,7 @@ def setup_integration(root):
             print(rule, file=out)
     git(root, "config", "merge.tareas.name", f"Registro {P.prefijo} fila por fila")
     git(root, "config", "merge.tareas.driver",
-        f"{sys.executable} {Path(__file__).resolve()} --merge-rows %O %A %B {P.prefijo}")
+        " ".join(LANZADOR) + f" --merge-rows %O %A %B {P.prefijo}")
 
 
 def lane_patch(repo):
@@ -857,8 +865,8 @@ class Lane:
         self.dir.mkdir(parents=True, exist_ok=True)
         if not self.root.exists():
             git(self.sup.root, "worktree", "add", "-q", "-B", f"carril-{self.name}", str(self.root), "HEAD")
-        if not (self.root/"venv").exists():
-            (self.root/"venv").symlink_to(P.raiz/"venv", target_is_directory=True)
+        if P.venv and not (self.root/P.venv).is_symlink():
+            (self.root/P.venv).symlink_to(P.raiz/P.venv, target_is_directory=True)
         prepare_resources(P.raiz, self.root, self.sup.cache)
         build_graph(self.root, self.note)
         self.phase(fase="libre", tarea="", modelo="")
@@ -1585,8 +1593,7 @@ def main():
         sp.run(EXEC+["--version"], check=True)
     sp.run(["systemd-run", "--user", "--collect", "--unit="+UNIT, "--working-directory="+str(P.raiz),
             "--setenv=PATH="+os.environ["PATH"], "-p", "UMask=0077", "-p", "TimeoutStopSec=10",
-            "systemd-inhibit", "--what=sleep:idle", "--why=Codexnight", sys.executable,
-            str(Path(__file__).resolve()), "--worker", str(folder), "--hours", str(args.hours),
+            "systemd-inhibit", "--what=sleep:idle", "--why=Codexnight", *LANZADOR, "--worker", str(folder), "--hours", str(args.hours),
             "--tasks", str(args.tasks), "--tokens", str(args.tokens), "--carriles", str(args.carriles),
             *(["--continuo"] if args.continuo else []), *(["--solo-claude"] if args.solo_claude else []),
             *previous], check=True)

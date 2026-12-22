@@ -67,3 +67,24 @@ def test_valores_por_defecto(tmp_path):
     p = cargar_proyecto(tmp_path)
     assert (p.nombre, p.progreso, p.venv, p.enlaces) == (tmp_path.name, None, None, [])
     assert p.minutos == {1: 25, 2: 50, 3: 100} and p.humano.search("pendiente de presencia: x")
+
+
+def test_estado_igual_al_de_3_0():
+    import hashlib
+    from codexnight.cli import dir_estado
+    assert dir_estado(Path("/x/y")).name == hashlib.sha256(b"/x/y").hexdigest()[:12]
+
+
+def test_copia_sin_venv(tmp_path):
+    import subprocess as sp
+    escribir_toml(tmp_path, venv='""')
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.py").write_text("x\n")
+    sp.check_call(["git", "init", "-q"], cwd=src)
+    sp.check_call(["git", "add", "a.py"], cwd=src)
+    sp.check_call(["git", "-c", "user.name=t", "-c", "user.email=t@l", "commit", "-qm", "i"], cwd=src)
+    m = runpy.run_path(str(CLI))
+    usar(m, cargar_proyecto(tmp_path))
+    m["snapshot"](src, tmp_path / "copia")
+    assert not (tmp_path / "copia/venv").is_symlink()

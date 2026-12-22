@@ -315,6 +315,7 @@ class Night(unittest.TestCase):
             fake.write_text(FAKE.replace("RETRYFLAG", f"{tmp}/retry"))
             fake.chmod(0o700)
             text = path.read_text().replace("run(test_command(root, order, apart),", 'run([CODEX, "sandbox"],')
+            text = text.replace('LANZADOR = [sys.executable, "-m", "codexnight"]', f'LANZADOR = [sys.executable, "{path}"]')
             text = text.replace('EXEC = [CODEX,', f'BASE_ESTADO = Path("{tmp}")/"state"\nCODEX = "{fake}"\nGRAPH = None\nEXEC = [CODEX,')
             # Claude simulado: mismo agente falso, sin bubblewrap ni suscripción.
             text = text.replace('if __name__ == "__main__":', f"""def claude_command(root, cache, model, task, effort="medium"):
