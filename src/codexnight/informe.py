@@ -102,6 +102,14 @@ def registro_vigente(folder):
 
 
 LANE_LABEL = {"codex": "Agente 1", "claude": "Agente 2"}
+
+
+def etiqueta_carril(nombre):
+    """codex → Agente 1, claude → Agente 2, claude-2 → Agente 3 (los extra siguen la cuenta)."""
+    if nombre in LANE_LABEL:
+        return LANE_LABEL[nombre]
+    base, _, numero = nombre.partition("-")
+    return f"Agente {int(numero) + 1}" if base == "claude" and numero.isdigit() else nombre
 PHASE_TEXT = {"sesión": "trabajando", "pytest": "corriendo todas las pruebas", "integrando":
               "juntando su trabajo con lo ya terminado", "preparando": "preparándose",
               "esperando cuota": "esperando que vuelva la cuota"}
@@ -126,8 +134,8 @@ def ago(stamp):
 def friendly_event(line, titles):
     """Traduce una línea del informe a una frase corta, o None si es ruido interno."""
     clock, text = line[11:16], line[20:]
-    lane = re.match(r"\[(\w+)\] ", text)
-    who = LANE_LABEL.get(lane[1], lane[1]).split(" (")[0] if lane else ""
+    lane = re.match(r"\[([\w-]+)\] ", text)
+    who = etiqueta_carril(lane[1]).split(" (")[0] if lane else ""
     text = text[lane.end():] if lane else text
     name = lambda key: f"{key} {titles.get(key, '')}".strip()
     k = re.escape(pr.P.prefijo) + r"-\w+"
@@ -202,7 +210,7 @@ def show_status(current, active, relay):
         if not states:
             print("  Preparando las copias del proyecto…")
         for name, state in states.items():
-            label = f"  {LANE_LABEL.get(name, name):<10} "
+            label = f"  {etiqueta_carril(name):<10} "
             key = state.get("tarea")
             phase = state.get("fase", "libre")
             if phase == "sin tarea":

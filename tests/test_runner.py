@@ -300,3 +300,48 @@ def test_systemd(tmp_path):
     assert "Sin más filas" in log
     assert "intento" not in log.split("Arrastradas")[1]
     assert (folder/"repo/new.py").read_text() == "passed=True"
+
+
+def test_extra_claude_lanes_take_only_light_rows(tmp_path, p30, monkeypatch):
+    """--claude-extra: carriles claude-2… con Claude que solo toman filas fáciles o medias que no miden."""
+    ns = argparse.Namespace(hours=1, tokens=0, tasks=30, carriles=2, solo_claude=False, claude_extra=2)
+    assert integracion.nombres_carriles(ns) == ["codex", "claude", "claude-2", "claude-3"]
+    ns.solo_claude = True
+    assert integracion.nombres_carriles(ns) == ["claude", "claude-2", "claude-3"]
+    assert integracion.proveedor_de("claude-3") == "claude" and integracion.es_ligero("claude-3")
+    assert not integracion.es_ligero("claude")
+    sup = integracion.Supervisor(tmp_path, ns)
+    sup.poll = 0.02
+    heavy, light = "O3-F01", "O3-A06"
+    monkeypatch.setattr(integracion, "comprobar", lambda root, key: "")
+    monkeypatch.setattr(integracion, "fila_ligera", lambda key: key == light)
+    queue = [heavy, light]
+    monkeypatch.setattr(integracion, "candidates", lambda root, skip: iter([k for k in queue if k not in skip]))
+
+    class Dummy:
+        def __init__(self, name):
+            self.name, self.pending, self.state = name, tmp_path/f"{name}.pendiente", {}
+
+        def note(self, _):
+            pass
+
+        def phase(self, **fields):
+            self.state.update(fields)
+    extra, main = Dummy("claude-2"), Dummy("codex")
+    # El extra salta la fila pesada aunque esté primera.
+    assert sup.acquire(extra) == light
+    # Con solo filas pesadas, el extra espera y la pesada es del carril principal.
+    got = []
+    waiter = threading.Thread(target=lambda: got.append(sup.acquire(Dummy("claude-3"))))
+    waiter.start()
+    time.sleep(.1)
+    assert got == [] and sup.acquire(main) == heavy
+    sup.stop("fin de la prueba")
+    waiter.join(2)
+    assert got == [None]
+
+
+def test_fila_ligera_por_nivel_y_medicion(p30, monkeypatch):
+    monkeypatch.setattr(integracion, "level", lambda key: {"A": 1, "B": 2, "C": 3}[key[0]])
+    monkeypatch.setattr(integracion, "measures", lambda key: key == "B-mide")
+    assert [integracion.fila_ligera(k) for k in ("A1", "B1", "C1", "B-mide")] == [True, True, False, False]

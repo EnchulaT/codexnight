@@ -7,6 +7,7 @@ from textual.containers import Grid
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Static
 
+from codexnight.informe import etiqueta_carril
 from codexnight import flujos
 from codexnight import proyecto as pr
 from codexnight.cola import hours_text
@@ -59,7 +60,7 @@ def texto_carriles(d):
         return "Preparando las copias del proyecto…"
     lineas = []
     for c in d["carriles"]:
-        nombre = NOMBRE_CARRIL.get(c["carril"], c["carril"])
+        nombre = etiqueta_carril(c["carril"])
         if not c["fila"]:
             lineas.append(f"{nombre}: {c['fase'] or 'sin tarea'}")
             continue

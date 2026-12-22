@@ -223,6 +223,7 @@ carpeta = "flujos"                       # where workflows live
 |---|---|
 | `codexnight` | In a terminal, opens the dashboard. Piped or in a script, prints `status`. With run options (`--hours`, `--until`, `--una-vez`…), starts a run. |
 | `codexnight gasto` | Spend over the last 7 days (`--dias N`): rows, successes and tokens per row type and model level, cost per success, and suggested changes to `[niveles]`. |
+| `codexnight observatorio` | Curses dashboard with no extra dependencies: live lanes with the tool actions each agent is taking (no prompts or reasoning), plan with details, supervisor timeline, spend and workflows. Keys `1`–`6` views, `/` plan filter, `p`/`d`/`a` as in `tablero`. `python -m codexnight.observatorio` shows a demo. |
 | `codexnight tablero` | The terminal dashboard: queue, lanes, spend per provider and your tasks. Keys: `p` pause, `d` stop, `a` apply the patch (press twice to confirm), `y` your tasks, `f` workflows, `q` quit. |
 | `codexnight start` | New run. Carries over validated and pending work from the last run. Without `--hours` or `--until`, it keeps going in 9 h cycles until only human tasks are left. |
 | `codexnight status` | Progress bar, what each lane is doing, quotas, the remaining estimate and recent events. `--texto` is accepted for scripts; the output is plain either way. |
@@ -242,6 +243,7 @@ Options for `start` and `resume`:
 * `--tokens N`: token budget for the run. It is checked between turns.
 * `--carriles 1|2`: how many lanes (agents) run in parallel.
 * `--solo-claude`: use Claude only, never Codex.
+* `--claude-extra 0..3`: extra Claude lanes (`claude-2`, `claude-3`…, shown as Agente 3, 4…) that only take easy or medium rows that do not measure; hard and measuring rows stay on the main lanes. No subagents.
 * `--una-vez`: run a single cycle.
 * `--limpio`: do not carry over work from the last run.
 

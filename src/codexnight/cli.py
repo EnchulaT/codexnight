@@ -31,7 +31,7 @@ def worker(folder, args):
 
 
 ACTIONS = ["start", "status", "stop", "plan", "yo", "log", "resume", "apply", "init", "flujo", "tablero", "gasto",
-           "preview", "help"]
+           "observatorio", "preview", "help"]
 TOML_INICIAL = """\
 [plan]
 nombre = {nombre}  # aparece en el prompt de los agentes
@@ -81,6 +81,7 @@ start si se pasan opciones de ejecución (--until, --hours, --una-vez…).
 acciones:
   gasto   costo por éxito por tipo de fila y modelo, y propuestas para [niveles] (--dias, 7 por defecto)
   tablero tablero de terminal: cola, carriles, gasto y lo tuyo (p pausa, d detener, a aplicar)
+  observatorio  terminal curses: carriles en vivo, plan, actividad y consumo (sin Textual)
   start   ejecución nueva; arrastra lo validado y lo pendiente de la anterior.
           Sin --hours ni --until sigue en ciclos de 9 h hasta que solo quede lo tuyo
   status  progreso, tarea en curso, cuotas, estimado y últimos eventos
@@ -103,6 +104,8 @@ acciones:
     parser.add_argument("--limpio", action="store_true", help="no arrastrar el trabajo de la ejecución anterior")
     parser.add_argument("--carriles", type=int, default=2, choices=[1, 2],
                         help="agentes en paralelo: codex y claude (por defecto 2)")
+    parser.add_argument("--claude-extra", type=int, default=0, choices=[0, 1, 2, 3],
+                        help="carriles extra de Claude que solo toman filas fáciles o medias que no miden")
     parser.add_argument("--solo-claude", action="store_true",
                         help="un solo carril con Claude; no usa Codex (para cuando no hay sesión de Codex)")
     parser.add_argument("--una-vez", action="store_true", help="un solo ciclo, sin encadenar")
@@ -125,7 +128,7 @@ acciones:
     args = parser.parse_args()
     if args.action is None:
         ejecucion = (args.hours is not None or args.until or args.una_vez or args.limpio or args.tokens
-                     or args.tasks != 30 or args.carriles != 2 or args.solo_claude)
+                     or args.tasks != 30 or args.carriles != 2 or args.solo_claude or args.claude_extra)
         args.action = "start" if ejecucion else "tablero" if sys.stdout.isatty() else "status"
     if not args.worker:
         matches = [a for a in ACTIONS if a.startswith(args.action.rstrip(",."))]
@@ -165,6 +168,10 @@ acciones:
         return
     if args.action == "flujo":
         sys.exit(pasos.orden(args.extra, args))
+    if args.action == "observatorio":
+        from codexnight import observatorio
+        observatorio.abrir()
+        return
     if args.action == "tablero":
         try:
             from codexnight import tablero
@@ -242,11 +249,13 @@ acciones:
             "--setenv=PATH="+os.environ["PATH"], "-p", "UMask=0077", "-p", "TimeoutStopSec=10",
             "systemd-inhibit", "--what=sleep:idle", "--why=Codexnight", *pr.LANZADOR, "--worker", str(folder), "--hours", str(args.hours),
             "--tasks", str(args.tasks), "--tokens", str(args.tokens), "--carriles", str(args.carriles),
+            *(["--claude-extra", str(args.claude_extra)] if args.claude_extra else []),
             *(["--continuo"] if args.continuo else []), *(["--solo-claude"] if args.solo_claude else []),
             *previous], check=True)
     marcar_ultima(folder)
     mode = "continua hasta que solo quede lo tuyo" if args.continuo else f"de {args.hours:.1f} h"
-    print(f"Ejecución {mode} con {args.carriles} carriles en segundo plano", folder, "\nConsulta codexnight status")
+    extra = f" y {args.claude_extra} extra de Claude" if args.claude_extra else ""
+    print(f"Ejecución {mode} con {args.carriles} carriles{extra} en segundo plano", folder, "\nConsulta codexnight status")
 
 
 if __name__ == "__main__":

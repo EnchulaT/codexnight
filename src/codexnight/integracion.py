@@ -16,7 +16,28 @@ from codexnight.gasto import anotar_fila
 from codexnight.revisor import revisar
 from codexnight.selectivas import cambiados, comprobada, para, suite_final
 from codexnight.proveedores import CODEX_LEVELS, GRAPH, HAIKU, OPUS, SONNET, build_graph, dispatch, nivel_de_partida, parse_log, prompt, quota
-from codexnight.proyecto import ENV, LEVEL_NAMES, effective_level, level
+from codexnight.proyecto import ENV, LEVEL_NAMES, effective_level, level, measures
+
+
+def proveedor_de(carril):
+    """«claude-2» → «claude»: los carriles extra llevan el proveedor antes del guion."""
+    return carril.split("-")[0]
+
+
+def es_ligero(carril):
+    """Los carriles extra de Claude solo toman filas fáciles o medias que no miden."""
+    return carril != proveedor_de(carril)
+
+
+def fila_ligera(key):
+    return level(key) <= 2 and not measures(key)
+
+
+def nombres_carriles(args):
+    """codex y claude según --carriles (o solo claude), más --claude-extra carriles ligeros de Claude."""
+    base = ["claude"] if args.solo_claude else ["codex", "claude"][:args.carriles]
+    extra = getattr(args, "claude_extra", 0) or 0
+    return base + [f"claude-{i}" for i in range(2, 2 + extra)]
 
 
 def merge_rows(base, ours, theirs, prefix=None):
@@ -67,6 +88,7 @@ class Lane:
 
     def __init__(self, sup, name):
         self.sup, self.name = sup, name
+        self.provider = proveedor_de(name)
         self.dir = sup.folder/"carriles"/name
         self.root = self.dir/"repo"
         self.pending = self.dir/"pendiente"
@@ -178,7 +200,7 @@ class Lane:
                 task = prompt(key, error, validated_work, len(sup.lanes), self.retry_diff() if error else "")
                 niveles.append(effective_level(key, attempt, nivel_de_partida(key)))
                 outcome, count = dispatch(self.root, sup.cache, sup.folder, key, attempt, task, sup.deadline,
-                                          sup.cooldown, self.note, sup.budget_left(), self.name, self.phase)
+                                          sup.cooldown, self.note, sup.budget_left(), self.provider, self.phase)
                 task_tokens += count
                 self.phase(tokens=task_tokens)
                 total = sup.add_tokens(count)
@@ -315,6 +337,16 @@ class Supervisor:
                     with self.git_lock:  # Nunca leer el registro a mitad de una integración.
                         ready = list(candidates(self.root, busy))
                     options = [k for k in ready if k in self.carried] + [k for k in ready if k not in self.carried]
+                    if es_ligero(lane.name) and options:
+                        ligeras = [k for k in options if fila_ligera(k)]
+                        if not ligeras:
+                            # Lo que queda es difícil o mide: es de los carriles principales.
+                            if lane.state.get("fase") != "sin tarea":
+                                lane.phase(fase="sin tarea", tarea="", modelo="",
+                                           motivo="este carril solo toma filas fáciles o medias que no miden")
+                            self.cv.wait(self.poll)
+                            continue
+                        options = ligeras
                 if not options:
                     if self.running:
                         if lane.state.get("fase") != "sin tarea":
@@ -423,10 +455,12 @@ class Supervisor:
         args = self.args
         self.note("Codex " + " / ".join(f"{m} {e}" for m, e in CODEX_LEVELS.values()) +
                   f" · respaldo {HAIKU} / {SONNET} / {OPUS} · {args.carriles} carriles · "
-                  f"máximo {args.hours:g} h · {self.root}")
+                  f"máximo {args.hours:g} h · {self.root}" +
+                  (f" · {args.claude_extra} carriles extra de Claude" if getattr(args, "claude_extra", 0) else ""))
         (self.folder/"modo.json").write_text(json.dumps(
             {"continuo": bool(getattr(args, "continuo", False)), "horas": args.hours,
-             "carriles": args.carriles, "inicio": time.time()}))
+             "carriles": args.carriles, "claude_extra": getattr(args, "claude_extra", 0) or 0,
+             "inicio": time.time()}))
         if not self.root.exists():
             snapshot(pr.P.raiz, self.root)
             setup_integration(self.root)
@@ -449,7 +483,7 @@ class Supervisor:
             (self.folder/"pendiente").unlink()
         if git(self.root, "status", "--porcelain", "--untracked-files=no"):
             raise RuntimeError("Hay cambios sin identificar en la copia principal. Revísalos antes de reanudar.")
-        names = ["claude"] if args.solo_claude else ["codex", "claude"][:args.carriles]
+        names = nombres_carriles(args)
         self.lanes = [Lane(self, name) for name in names]
         for lane in self.lanes:
             lane.prepare()

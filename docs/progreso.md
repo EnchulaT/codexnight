@@ -100,3 +100,8 @@ Pruebas en `tests/test_yo.py`: estados tras la acción humana, lista con comando
 ## Cierre de 0.2 (2026-12-21)
 
 B01–B08 verificadas. B09 (medir el ahorro con tokens reales) queda pendiente por decisión del usuario; la línea base es `codexnight gasto` y `historial.jsonl`. La versión pasa a 0.2.0.
+
+## 0.3.0 (2026-12-22)
+
+- `--claude-extra N` (0–3): carriles `claude-2`… con Claude que solo toman filas fáciles o medias que no miden (`integracion.fila_ligera`); las difíciles y las que miden quedan para codex y claude. Sin subagentes. `informe.etiqueta_carril` los muestra como Agente 3, 4…
+- `codexnight observatorio` (`observatorio.py`, curses, sin Textual): carriles en vivo con las acciones de herramienta de cada sesión (sin prompts ni razonamiento, con redacción básica de secretos), plan con detalle, cronología, consumo y flujos.
