@@ -13,6 +13,7 @@ from codexnight import previo
 from codexnight import proyecto as pr
 from codexnight.aislamiento import claude_environment, equipment_lock, run
 from codexnight.cola import linea, nivel_inicial
+from codexnight.gasto import anotar_sesion
 from codexnight.proyecto import ENV, LEVEL_NAMES, effective_level, level, timeout_seconds
 
 
@@ -178,12 +179,17 @@ def dispatch(root, cache, folder, key, attempt, task, deadline, cooldown, note, 
             cmd = claude_command(root, cache, model, task, effort)
         else:
             cmd = agent_command(root, cache, task, model, effort)
-        started = time.monotonic()
+        started, wall = time.monotonic(), time.time()
         rc = run(cmd, root, log, min(deadline, started+remaining))
         remaining -= time.monotonic()-started
         complete, use = parse_usage(log)
         count = weighted(use)
         used += count
+        resultado = "ok" if not rc and complete else "cuota" if quota(log) else "fallo"
+        anotar_sesion(ejecucion=folder.name, fila=key, intento=attempt, nivel=nivel or level(key),
+                      nivel_modelo=effective_level(key, attempt, nivel_de_partida(key, nivel)), proveedor=provider,
+                      modelo=model, esfuerzo=effort, inicio=wall, segundos=time.monotonic()-started, uso=use,
+                      tokens=count, resultado=resultado, registro=log.name)
         note(f"{key} grafo: {graph_calls(log)} consultas · {count} tokens equivalentes "
              f"({use['nuevos']} nuevos, {use['salida']} de salida, {use['caché']} releídos de caché)")
         if not rc and complete:

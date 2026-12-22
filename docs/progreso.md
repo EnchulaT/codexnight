@@ -77,3 +77,12 @@ Pruebas selectivas (`selectivas.py`, `[pruebas] selectivas` con `$pruebas`).
 - Decidido: no se consulta `tests_for` del grafo desde Python; la selección es estática por nombres e importaciones. Ante la duda, la suite entera.
 
 Pruebas en `tests/test_selectivas.py`: selección (módulo, importación de paquete, `__init__`, pruebas cambiadas, solo documentación, cinco casos de suite entera), orden con y sin `$pruebas`, archivos cambiados, `run_suite` selectiva, suite final y `apply` (no repite con el mismo HEAD, repite con uno nuevo, se niega si falla), y una prueba de punta a punta con el servicio simulado: la sesión corre solo `tests/test_new.py`, el cierre la suite entera y `apply` no la repite. 73 pruebas pasan.
+
+## CN-B07
+Contabilidad en `gasto.db` (`gasto.py`, SQLite con WAL en el directorio de estado).
+- `sesiones`: una por sesión de agente, anotada en `dispatch`: ejecución, fila, intento, tipo de fila, nivel de modelo, proveedor, modelo, esfuerzo, inicio, segundos, tokens nuevos, de salida, de caché y equivalentes, resultado (ok, fallo o cuota) y registro. Incluye los relevos por cuota y los pasos de los flujos.
+- `filas`: la misma entrada que `historial.jsonl` al terminar una fila (`finish`).
+- `codexnight gasto [--dias N]`: filas, avances y tokens; costo por éxito por tipo de fila y por nivel de modelo; descuadres entre el total de una fila y la suma de sus sesiones (reanudaciones). Propuestas para `[niveles]` sobre 30 días: bajar un tipo cuando un modelo más barato acierta en el 80 % de al menos 5 intentos; subirlo cuando su modelo falla en más de la mitad de al menos 5 y el siguiente acierta; nuevos `minutos` cuando la mediana real se aleja más del 30 %. Cada propuesta lista las filas abiertas afectadas. Nunca edita la configuración.
+- Decidido: el informe semanal es una orden, no una tarea programada; un flujo con un paso `comando` puede lanzarlo cada semana.
+
+Pruebas en `tests/test_gasto.py`: tablas y resumen, ventana de días, propuestas de bajar, de subir y de minutos, sin datos, y una ejecución simulada completa en la que `gasto.db` y el informe cuadran fila a fila con `historial.jsonl`, y las sesiones de cada fila suman su total. 79 pruebas pasan.

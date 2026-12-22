@@ -12,6 +12,7 @@ from codexnight import proyecto as pr
 from codexnight.aislamiento import apply_patch, carry_over, common_dir, extras, git, lane_patch, prepare_resources, run_suite, set_aside, snapshot
 from codexnight.cola import candidates, firma, parse_rows, record, rows, validate
 from codexnight.previo import comprobar, criterio_de
+from codexnight.gasto import anotar_fila
 from codexnight.revisor import revisar
 from codexnight.selectivas import cambiados, comprobada, para, suite_final
 from codexnight.proveedores import CODEX_LEVELS, GRAPH, HAIKU, OPUS, SONNET, build_graph, dispatch, nivel_de_partida, parse_log, prompt, quota
@@ -391,10 +392,12 @@ class Supervisor:
 
     def finish(self, lane, key, started, tokens, before, after, result, niveles=()):
         advanced = result == "hecha" and after != before and not after.startswith("bloqueada")
-        record(tarea=key, nivel=level(key), carril=lane.name, inicio=started,
-               minutos=round((time.time()-started)/60), tokens=tokens, antes=before, despues=after,
-               resultado=after.split(" (")[0] if result == "hecha" and after.startswith("bloqueada") else result,
-               avance=advanced, ejecucion=self.folder.name, niveles=list(niveles))
+        entrada = dict(tarea=key, nivel=level(key), carril=lane.name, inicio=started,
+                       minutos=round((time.time()-started)/60), tokens=tokens, antes=before, despues=after,
+                       resultado=after.split(" (")[0] if result == "hecha" and after.startswith("bloqueada") else result,
+                       avance=advanced, ejecucion=self.folder.name, niveles=list(niveles))
+        record(**entrada)
+        anotar_fila(entrada)
         with self.cv:
             if result != "conflicto":
                 self.skip.add(key)

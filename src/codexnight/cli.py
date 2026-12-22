@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess as sp
 import sys
 
-from codexnight import pasos
+from codexnight import gasto, pasos
 from codexnight import proyecto as pr
 from codexnight.cola import classify
 from codexnight.informe import notify, overview, registro_vigente, show_mine, show_plan, show_status
@@ -30,8 +30,8 @@ def worker(folder, args):
         args.previous, folder = folder, new
 
 
-ACTIONS = ["start", "status", "stop", "plan", "yo", "log", "resume", "apply", "init", "flujo", "tablero", "preview",
-           "help"]
+ACTIONS = ["start", "status", "stop", "plan", "yo", "log", "resume", "apply", "init", "flujo", "tablero", "gasto",
+           "preview", "help"]
 TOML_INICIAL = """\
 [plan]
 nombre = {nombre}  # aparece en el prompt de los agentes
@@ -79,6 +79,7 @@ def main():
 start si se pasan opciones de ejecución (--until, --hours, --una-vez…).
 
 acciones:
+  gasto   costo por éxito por tipo de fila y modelo, y propuestas para [niveles] (--dias, 7 por defecto)
   tablero tablero de terminal: cola, carriles, gasto y lo tuyo (p pausa, d detener, a aplicar)
   start   ejecución nueva; arrastra lo validado y lo pendiente de la anterior.
           Sin --hours ni --until sigue en ciclos de 9 h hasta que solo quede lo tuyo
@@ -104,6 +105,7 @@ acciones:
     parser.add_argument("--solo-claude", action="store_true",
                         help="un solo carril con Claude; no usa Codex (para cuando no hay sesión de Codex)")
     parser.add_argument("--una-vez", action="store_true", help="un solo ciclo, sin encadenar")
+    parser.add_argument("--dias", type=int, default=7, help="gasto: días que abarca el informe")
     parser.add_argument("--texto", action="store_true", help="status: salida plana, para scripts")
     parser.add_argument("--aqui", action="store_true", help="flujo correr: en esta terminal, sin systemd")
     parser.add_argument("--quitar", action="store_true", help="flujo programar: quita el temporizador")
@@ -155,6 +157,9 @@ acciones:
             notify(f"Terminó. {done}/{len(groups)} hechas · {ready} listas para el agente · {mine} te esperan")
         except Exception:
             notify("Terminó la ejecución. Consulta codexnight status")
+        return
+    if args.action == "gasto":
+        print(gasto.informe(args.dias))
         return
     if args.action == "flujo":
         sys.exit(pasos.orden(args.extra, args))
